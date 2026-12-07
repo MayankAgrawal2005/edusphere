@@ -60,6 +60,38 @@ router.get('/certificates/verify/:certificateNumber', async (req, res, next) => 
   }
 });
 
+// Learner: check detailed certificate eligibility checklist
+router.get('/certificates/eligibility/:enrollmentId', requireAuth, async (req, res, next) => {
+  try {
+    const enrollmentId = String(req.params.enrollmentId);
+    const enrollmentOwner = await prisma.enrollment.findUnique({
+      where: { id: enrollmentId },
+      select: { userId: true },
+    });
+    if (!enrollmentOwner) throw Errors.notFound('Enrollment');
+    if (enrollmentOwner.userId !== req.user!.id && !req.user!.roles.includes('ADMIN')) {
+      throw Errors.accessDenied('You can only check eligibility for your own enrollments.');
+    }
+
+    const { eligible, reasons, summary } = await checkCertificateEligibility(enrollmentId);
+    sendSuccess(res, {
+      eligible,
+      reasons,
+      summary: {
+        lessonCompletion: summary.lessonCompletion,
+        assessmentCompletion: summary.assessmentCompletion,
+        assignmentCompletion: summary.assignmentCompletion,
+        academicStatus: summary.academicStatus,
+        academicStatusLabel: summary.academicStatusLabel,
+        certificateStatus: summary.certificateStatus,
+        missingRequirements: summary.missingRequirements,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Claim / Issue Certificate (atomic & idempotent, strictly validates eligibility!)
 router.post('/certificates/claim/:enrollmentId', requireAuth, async (req, res, next) => {
   try {

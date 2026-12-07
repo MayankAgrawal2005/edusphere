@@ -82,17 +82,95 @@ router.post('/uploads', requireAuth, upload.single('file'), async (req, res, nex
 router.get('/uploads/:assetId/signed-url', requireAuth, async (req, res, next) => {
   try {
     const assetId = String(req.params.assetId);
-    const asset = await prisma.fileAsset.findUnique({ where: { id: assetId } });
+    const asset = await prisma.fileAsset.findUnique({
+      where: { id: assetId },
+      include: {
+        submissionAttachments: {
+          include: {
+            submission: {
+              include: {
+                assignment: { select: { courseId: true } },
+              },
+            },
+          },
+        },
+      },
+    });
     if (!asset) throw Errors.notFound('File');
 
-    const isOwner = asset.uploadedById === req.user!.id;
-    const isStaff = req.user!.roles.some((r) => ['ADMIN', 'INSTRUCTOR', 'ASSESSOR', 'COURSE_AUTHOR'].includes(r));
-    if (!asset.isPublic && !isOwner && !isStaff) {
+    const userId = req.user!.id;
+    const roles = req.user!.roles;
+    const isAdmin = roles.includes('ADMIN');
+    const isOwner = asset.uploadedById === userId;
+
+    let authorized = asset.isPublic || isAdmin || isOwner;
+
+    if (!authorized && asset.submissionAttachments.length > 0) {
+      // Private assignment submission attachment: only submitter, admin, or active assigned ASSESSOR/INSTRUCTOR
+      const eligibleStaffRoles = roles.filter((r): r is 'ASSESSOR' | 'INSTRUCTOR' =>
+        r === 'ASSESSOR' || r === 'INSTRUCTOR'
+      );
+
+      for (const att of asset.submissionAttachments) {
+        if (att.submission.userId === userId) {
+          authorized = true;
+          break;
+        }
+        if (eligibleStaffRoles.length > 0) {
+          const staffAssignment = await prisma.courseStaffAssignment.findFirst({
+            where: {
+              courseId: att.submission.assignment.courseId,
+              userId,
+              roleCode: { in: eligibleStaffRoles },
+            },
+          });
+          if (staffAssignment) {
+            authorized = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!authorized && asset.submissionAttachments.length === 0) {
+      // Check if it's a lesson resource or lesson video
+      const lessonResource = await prisma.lessonResource.findFirst({
+        where: { fileAssetId: assetId },
+        include: { lesson: { include: { topic: { select: { courseId: true } } } } },
+      });
+      const lessonVideo = !lessonResource
+        ? await prisma.lesson.findFirst({
+            where: { videoAssetId: assetId, isDeleted: false },
+            include: { topic: { select: { courseId: true } } },
+          })
+        : null;
+
+      const courseId = lessonResource?.lesson.topic.courseId ?? lessonVideo?.topic.courseId;
+      if (courseId) {
+        const [enrollment, staff, course] = await Promise.all([
+          prisma.enrollment.findFirst({
+            where: { userId, courseId, status: { in: ['ACTIVE', 'COMPLETED'] } },
+          }),
+          prisma.courseStaffAssignment.findFirst({ where: { userId, courseId } }),
+          prisma.course.findFirst({ where: { id: courseId, authorId: userId } }),
+        ]);
+        if (enrollment || staff || course) {
+          authorized = true;
+        }
+      }
+    }
+
+    if (!authorized) {
       throw Errors.accessDenied('You do not have permission to download this file.');
     }
 
     const signedUrl = await createSignedDownloadUrl(asset.bucket, asset.storagePath, 300);
-    sendSuccess(res, { signedUrl, expiresInSeconds: 300 });
+    sendSuccess(res, {
+      signedUrl,
+      fileName: asset.originalName,
+      mimeType: asset.mimeType,
+      expiresInSeconds: 300,
+    });
   } catch (err) {
     next(err);
   }

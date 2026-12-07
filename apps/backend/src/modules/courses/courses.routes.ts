@@ -512,6 +512,7 @@ router.patch('/lessons/:lessonId', requireAuth, requireRoles('COURSE_AUTHOR', 'A
         ...(req.body.contentMarkdown !== undefined ? { contentMarkdown: req.body.contentMarkdown } : {}),
         ...(req.body.videoProvider !== undefined ? { videoProvider: req.body.videoProvider } : {}),
         ...(req.body.videoUrl !== undefined ? { videoUrl: req.body.videoUrl } : {}),
+        ...(req.body.videoAssetId !== undefined ? { videoAssetId: req.body.videoAssetId } : {}),
         ...(req.body.durationSeconds !== undefined ? { durationSeconds: Number(req.body.durationSeconds) } : {}),
         ...(req.body.orderIndex !== undefined ? { orderIndex: Number(req.body.orderIndex) } : {}),
         ...(typeof req.body.isMandatory === 'boolean' ? { isMandatory: req.body.isMandatory } : {}),
@@ -600,6 +601,18 @@ router.post(
         throw Errors.accessDenied('You can only add assignments to courses you own.');
       }
 
+      const criteriaSum = req.body.criteria.reduce(
+        (sum: number, c: { maxMarks: number }) => sum + Number(c.maxMarks),
+        0
+      );
+      if (Math.abs(criteriaSum - Number(req.body.maxMarks)) > 0.01) {
+        throw new AppError({
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          message: `Rubric criteria marks (${criteriaSum}) must equal the assignment maximum marks (${req.body.maxMarks}).`,
+        });
+      }
+
       const assignment = await prisma.assignment.create({
         data: {
           courseId: req.body.courseId,
@@ -633,6 +646,58 @@ router.post(
       });
 
       sendSuccess(res, { assignment, message: 'Assignment and rubric created.' }, 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
+  '/courses/:courseId/assignments',
+  requireAuth,
+  requireRoles('COURSE_AUTHOR', 'INSTRUCTOR', 'ADMIN'),
+  async (req, res, next) => {
+    try {
+      const courseId = String(req.params.courseId);
+      const assignments = await prisma.assignment.findMany({
+        where: { courseId },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          rubric: { include: { criteria: { orderBy: { orderIndex: 'asc' } } } },
+          _count: { select: { submissions: true } },
+        },
+      });
+      sendSuccess(res, { assignments });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete(
+  '/assignments/:assignmentId',
+  requireAuth,
+  requireRoles('COURSE_AUTHOR', 'ADMIN'),
+  async (req, res, next) => {
+    try {
+      const assignmentId = String(req.params.assignmentId);
+      const assign = await prisma.assignment.findUnique({
+        where: { id: assignmentId },
+        include: { course: true, _count: { select: { submissions: true } } },
+      });
+      if (!assign) throw Errors.notFound('Assignment');
+      if (assign.course.authorId !== req.user!.id && !req.user!.roles.includes('ADMIN')) {
+        throw Errors.accessDenied();
+      }
+      if (assign._count.submissions > 0) {
+        throw new AppError({
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          message: 'Cannot delete an assignment that already has learner submissions.',
+        });
+      }
+      await prisma.assignment.delete({ where: { id: assignmentId } });
+      sendSuccess(res, { message: 'Assignment deleted.' });
     } catch (err) {
       next(err);
     }

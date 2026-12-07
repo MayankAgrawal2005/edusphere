@@ -7,8 +7,10 @@ import { sendSuccess } from '../../utils/response';
 import { AppError, Errors } from '../../utils/errors';
 import { enqueueOutboxEvent } from '../../services/outbox.service';
 import {
+  computeEnrollmentCompletionSummary,
   ensureLessonUnlocked,
   recalculateEnrollmentProgress,
+  syncEnrollmentCompletion,
   validateCoursePrerequisites,
 } from '../../services/policy.service';
 
@@ -37,7 +39,26 @@ router.get('/enrollments', requireAuth, async (req, res, next) => {
         certificate: { select: { id: true, certificateNumber: true, isRevoked: true } },
       },
     });
-    sendSuccess(res, { enrollments });
+    const enriched = await Promise.all(
+      enrollments.map(async (e) => {
+        const s = await computeEnrollmentCompletionSummary(e.id);
+        return {
+          ...e,
+          completionSummary: {
+            lessonCompletion: s.lessonCompletion,
+            assessmentCompletion: s.assessmentCompletion,
+            assignmentCompletion: s.assignmentCompletion,
+            academicStatus: s.academicStatus,
+            academicStatusLabel: s.academicStatusLabel,
+            certificateEligible: s.certificateEligible,
+            certificateStatus: s.certificateStatus,
+            reasons: s.reasons,
+            missingRequirements: s.missingRequirements,
+          },
+        };
+      })
+    );
+    sendSuccess(res, { enrollments: enriched });
   } catch (err) {
     next(err);
   }
@@ -251,10 +272,13 @@ router.post('/progress/lessons/:lessonId/complete', requireAuth, async (req, res
     });
 
     const progressPercentage = await recalculateEnrollmentProgress(enrollment.id);
+    const completionSummary = await syncEnrollmentCompletion(enrollment.id);
 
     sendSuccess(res, {
       lessonId,
       progressPercentage,
+      academicStatus: completionSummary.academicStatus,
+      academicStatusLabel: completionSummary.academicStatusLabel,
       message: 'Your lesson progress has been saved.',
     });
   } catch (err) {

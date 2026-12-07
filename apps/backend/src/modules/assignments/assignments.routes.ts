@@ -6,20 +6,28 @@ import { validateBody } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/response';
 import { AppError, Errors } from '../../utils/errors';
 import { pythonClient } from '../../integrations/python.client';
-import { formatDeadlineIST } from '../../services/policy.service';
+import { formatDeadlineIST, syncEnrollmentCompletion } from '../../services/policy.service';
 import { recordAuditLog } from '../../services/audit.service';
 
 const router = Router();
 
 async function ensureStaffCourseAccess(userId: string, roles: string[], courseId: string): Promise<void> {
   if (roles.includes('ADMIN')) return;
-  const course = await prisma.course.findUnique({
-    where: { id: courseId },
-    include: { staffAssignments: { where: { userId } } },
+  const eligibleStaffRoles = roles.filter((r): r is 'INSTRUCTOR' | 'ASSESSOR' =>
+    r === 'INSTRUCTOR' || r === 'ASSESSOR'
+  );
+  if (eligibleStaffRoles.length === 0) {
+    throw Errors.accessDenied('Only authorized assessors, instructors, or administrators may access grading.');
+  }
+  const assignment = await prisma.courseStaffAssignment.findFirst({
+    where: {
+      courseId,
+      userId,
+      roleCode: { in: eligibleStaffRoles },
+    },
   });
-  if (!course) throw Errors.notFound('Course');
-  if (course.authorId !== userId && course.staffAssignments.length === 0) {
-    throw Errors.accessDenied('You are not assigned to this course.');
+  if (!assignment) {
+    throw Errors.accessDenied('You are not assigned to this course in an authorized grading/instructional role.');
   }
 }
 
@@ -143,11 +151,14 @@ router.get(
   async (req, res, next) => {
     try {
       const isAdmin = req.user!.roles.includes('ADMIN');
+      const eligibleStaffRoles = req.user!.roles.filter((r): r is 'INSTRUCTOR' | 'ASSESSOR' =>
+        r === 'INSTRUCTOR' || r === 'ASSESSOR'
+      );
       const assignedCourseIds = isAdmin
         ? undefined
         : (
             await prisma.courseStaffAssignment.findMany({
-              where: { userId: req.user!.id },
+              where: { userId: req.user!.id, roleCode: { in: eligibleStaffRoles } },
               select: { courseId: true },
             })
           ).map((a) => a.courseId);
@@ -323,6 +334,10 @@ router.post(
 
         return grade;
       });
+
+      if (req.body.publish) {
+        await syncEnrollmentCompletion(submission.enrollmentId);
+      }
 
       sendSuccess(res, {
         grade: savedGrade,

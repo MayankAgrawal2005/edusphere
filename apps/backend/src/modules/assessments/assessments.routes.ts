@@ -7,7 +7,7 @@ import { validateBody } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/response';
 import { AppError, Errors } from '../../utils/errors';
 import { pythonClient } from '../../integrations/python.client';
-import { formatDeadlineIST } from '../../services/policy.service';
+import { formatDeadlineIST, syncEnrollmentCompletion } from '../../services/policy.service';
 
 const router = Router();
 
@@ -69,6 +69,32 @@ router.get('/assessments/:assessmentId', requireAuth, async (req, res, next) => 
 });
 
 // Author/Instructor: Create assessment with version & questions
+function validateAssessmentQuestions(
+  questions: Array<{
+    prompt: string;
+    allowMultiple: boolean;
+    options: Array<{ label: string; isCorrect: boolean }>;
+  }>
+) {
+  questions.forEach((q, idx) => {
+    const correctCount = q.options.filter((o) => o.isCorrect).length;
+    if (!q.allowMultiple && correctCount !== 1) {
+      throw new AppError({
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+        message: `Question ${idx + 1} is Single Correct MCQ and must have exactly 1 correct answer selected.`,
+      });
+    }
+    if (q.allowMultiple && correctCount < 1) {
+      throw new AppError({
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+        message: `Question ${idx + 1} is Multiple Correct MCQ and must have at least 1 correct answer selected.`,
+      });
+    }
+  });
+}
+
 const createAssessmentSchema = z.object({
   courseId: z.string().min(1),
   title: z.string().trim().min(3).max(150),
@@ -79,6 +105,8 @@ const createAssessmentSchema = z.object({
   passingPercentage: z.coerce.number().min(0).max(100).default(60),
   negativeMarking: z.boolean().default(false),
   isMandatory: z.boolean().default(true),
+  availableFrom: z.string().datetime().optional().nullable(),
+  deadlineAt: z.string().datetime().optional().nullable(),
   questions: z
     .array(
       z.object({
@@ -95,6 +123,67 @@ const createAssessmentSchema = z.object({
     .min(1, 'Add at least one question.'),
 });
 
+router.get(
+  '/courses/:courseId/assessments',
+  requireAuth,
+  requireRoles('COURSE_AUTHOR', 'INSTRUCTOR', 'ADMIN'),
+  async (req, res, next) => {
+    try {
+      const courseId = String(req.params.courseId);
+      const assessments = await prisma.assessment.findMany({
+        where: { courseId },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          versions: {
+            orderBy: { versionNumber: 'desc' },
+            take: 1,
+            include: {
+              questions: {
+                orderBy: { orderIndex: 'asc' },
+                include: { options: { orderBy: { orderIndex: 'asc' } } },
+              },
+            },
+          },
+        },
+      });
+      sendSuccess(res, { assessments });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
+  '/author/question-bank',
+  requireAuth,
+  requireRoles('COURSE_AUTHOR', 'INSTRUCTOR', 'ADMIN'),
+  async (req, res, next) => {
+    try {
+      const isAdmin = req.user!.roles.includes('ADMIN');
+      const questions = await prisma.question.findMany({
+        where: isAdmin
+          ? undefined
+          : { assessmentVersion: { assessment: { course: { authorId: req.user!.id } } } },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        include: {
+          options: { orderBy: { orderIndex: 'asc' } },
+          assessmentVersion: {
+            select: {
+              assessment: {
+                select: { title: true, course: { select: { title: true } } },
+              },
+            },
+          },
+        },
+      });
+      sendSuccess(res, { questions });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.post(
   '/assessments',
   requireAuth,
@@ -102,6 +191,7 @@ router.post(
   validateBody(createAssessmentSchema),
   async (req, res, next) => {
     try {
+      validateAssessmentQuestions(req.body.questions);
       const totalMarks = req.body.questions.reduce((sum: number, q: { marks: number }) => sum + q.marks, 0);
       const assessment = await prisma.$transaction(async (tx) => {
         const created = await tx.assessment.create({
@@ -115,6 +205,8 @@ router.post(
             passingPercentage: req.body.passingPercentage,
             negativeMarking: req.body.negativeMarking,
             isMandatory: req.body.isMandatory,
+            availableFrom: req.body.availableFrom ? new Date(req.body.availableFrom) : null,
+            deadlineAt: req.body.deadlineAt ? new Date(req.body.deadlineAt) : null,
             isPublished: true,
           },
         });
@@ -153,6 +245,90 @@ router.post(
         return created;
       });
       sendSuccess(res, { assessment, message: 'Assessment created and published.' }, 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Author/Instructor: Edit assessment -> creates a NEW immutable AssessmentVersion so historical attempts stay intact!
+router.patch(
+  '/assessments/:assessmentId',
+  requireAuth,
+  requireRoles('COURSE_AUTHOR', 'INSTRUCTOR', 'ADMIN'),
+  validateBody(createAssessmentSchema.omit({ courseId: true })),
+  async (req, res, next) => {
+    try {
+      const assessmentId = String(req.params.assessmentId);
+      const existing = await prisma.assessment.findUnique({
+        where: { id: assessmentId },
+        include: { course: true },
+      });
+      if (!existing) throw Errors.notFound('Assessment');
+      if (existing.course.authorId !== req.user!.id && !req.user!.roles.includes('ADMIN')) {
+        throw Errors.accessDenied('You can only edit assessments in courses you own.');
+      }
+
+      validateAssessmentQuestions(req.body.questions);
+      const totalMarks = req.body.questions.reduce((sum: number, q: { marks: number }) => sum + q.marks, 0);
+      const nextVersion = existing.currentVersion + 1;
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const assess = await tx.assessment.update({
+          where: { id: assessmentId },
+          data: {
+            title: req.body.title,
+            description: req.body.description,
+            instructions: req.body.instructions,
+            timeLimitMinutes: req.body.timeLimitMinutes,
+            maxAttempts: req.body.maxAttempts,
+            passingPercentage: req.body.passingPercentage,
+            negativeMarking: req.body.negativeMarking,
+            isMandatory: req.body.isMandatory,
+            availableFrom: req.body.availableFrom ? new Date(req.body.availableFrom) : null,
+            deadlineAt: req.body.deadlineAt ? new Date(req.body.deadlineAt) : null,
+            currentVersion: nextVersion,
+          },
+        });
+        const version = await tx.assessmentVersion.create({
+          data: {
+            assessmentId: assess.id,
+            versionNumber: nextVersion,
+            totalMarks,
+            passingPercentage: req.body.passingPercentage,
+            timeLimitMinutes: req.body.timeLimitMinutes,
+            negativeMarking: req.body.negativeMarking,
+            isFrozen: true,
+          },
+        });
+        for (let i = 0; i < req.body.questions.length; i++) {
+          const q = req.body.questions[i];
+          await tx.question.create({
+            data: {
+              assessmentVersionId: version.id,
+              prompt: q.prompt,
+              explanation: q.explanation,
+              allowMultiple: q.allowMultiple,
+              marks: q.marks,
+              negativeMarks: q.negativeMarks,
+              orderIndex: i + 1,
+              options: {
+                create: q.options.map((o: { label: string; isCorrect: boolean }, idx: number) => ({
+                  label: o.label,
+                  isCorrect: o.isCorrect,
+                  orderIndex: idx + 1,
+                })),
+              },
+            },
+          });
+        }
+        return assess;
+      });
+
+      sendSuccess(res, {
+        assessment: updated,
+        message: `Assessment updated as version ${nextVersion}. Previous attempts remain preserved.`,
+      });
     } catch (err) {
       next(err);
     }
@@ -258,13 +434,22 @@ router.get('/attempts/:attemptId', requireAuth, async (req, res, next) => {
         result: true,
         assessmentVersion: {
           include: {
-            assessment: { select: { id: true, title: true, instructions: true, courseId: true } },
+            assessment: {
+              select: {
+                id: true,
+                title: true,
+                instructions: true,
+                courseId: true,
+                maxAttempts: true,
+                passingPercentage: true,
+              },
+            },
             questions: {
               orderBy: { orderIndex: 'asc' },
               include: {
                 options: {
                   orderBy: { orderIndex: 'asc' },
-                  select: { id: true, label: true, orderIndex: true },
+                  select: { id: true, label: true, orderIndex: true, isCorrect: true },
                 },
               },
             },
@@ -278,7 +463,50 @@ router.get('/attempts/:attemptId', requireAuth, async (req, res, next) => {
       throw Errors.accessDenied('You do not have permission to view this attempt.');
     }
 
-    sendSuccess(res, { attempt });
+    const canReviewAnswers =
+      attempt.status !== 'IN_PROGRESS' && Boolean(attempt.result?.isPublished);
+
+    const sanitizedAttempt = {
+      ...attempt,
+      assessmentVersion: {
+        ...attempt.assessmentVersion,
+        questions: attempt.assessmentVersion.questions.map((q) => ({
+          id: q.id,
+          prompt: q.prompt,
+          marks: q.marks,
+          negativeMarks: q.negativeMarks,
+          allowMultiple: q.allowMultiple,
+          orderIndex: q.orderIndex,
+          explanation: canReviewAnswers ? q.explanation : null,
+          options: q.options.map((o) => ({
+            id: o.id,
+            label: o.label,
+            orderIndex: o.orderIndex,
+            ...(canReviewAnswers ? { isCorrect: o.isCorrect } : {}),
+          })),
+        })),
+      },
+    };
+
+    const attemptHistory = await prisma.assessmentAttempt.findMany({
+      where: {
+        userId: attempt.userId,
+        assessmentVersion: { assessmentId: attempt.assessmentVersion.assessment.id },
+      },
+      orderBy: { attemptNumber: 'asc' },
+      select: {
+        id: true,
+        attemptNumber: true,
+        status: true,
+        startedAt: true,
+        submittedAt: true,
+        result: {
+          select: { earnedMarks: true, totalMarks: true, percentage: true, passed: true },
+        },
+      },
+    });
+
+    sendSuccess(res, { attempt: sanitizedAttempt, attemptHistory });
   } catch (err) {
     next(err);
   }
@@ -387,6 +615,8 @@ router.post('/attempts/:attemptId/submit', requireAuth, async (req, res, next) =
           },
         });
       });
+
+      await syncEnrollmentCompletion(attempt.enrollmentId);
 
       sendSuccess(res, {
         result,

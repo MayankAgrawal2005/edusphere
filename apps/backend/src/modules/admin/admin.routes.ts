@@ -428,49 +428,345 @@ router.post(
   }
 );
 
-// Course Full Review Detail for Admin
+// Course Full Review Detail for Admin (includes readiness checklist)
+async function validateCoursePublishReadiness(courseId: string) {
+  const course = await prisma.course.findUnique({
+    where: { id: courseId },
+    include: {
+      staffAssignments: {
+        include: {
+          user: {
+            select: {
+              id: true,
+              isActive: true,
+              isEmailVerified: true,
+              roles: { include: { role: true } },
+            },
+          },
+        },
+      },
+      topics: {
+        include: {
+          lessons: { where: { isDeleted: false }, select: { id: true, isMandatory: true } },
+        },
+      },
+      assessments: {
+        where: { isMandatory: true },
+        include: {
+          versions: {
+            orderBy: { versionNumber: 'desc' },
+            take: 1,
+            include: { questions: { include: { options: true } } },
+          },
+        },
+      },
+      assignments: {
+        where: { isMandatory: true },
+        include: { rubric: { include: { criteria: true } } },
+      },
+      prerequisites: { include: { prerequisiteCourse: { select: { id: true, status: true, title: true } } } },
+    },
+  });
+  if (!course) return null;
+
+  const checks: Array<{ key: string; label: string; passed: boolean; message: string; actionHref?: string }> = [];
+
+  const infoComplete = Boolean(
+    course.title?.trim() && course.shortDescription?.trim() && course.detailedDescription?.trim() && course.categoryId
+  );
+  checks.push({
+    key: 'course_info',
+    label: 'Course information complete',
+    passed: infoComplete,
+    message: infoComplete ? 'Title, description, and category are set.' : 'Complete title, descriptions, and category.',
+    actionHref: `/author/builder?courseId=${course.id}`,
+  });
+
+  const pricingValid = course.isFree || course.pricePaise > 0;
+  checks.push({
+    key: 'pricing',
+    label: 'Course pricing valid',
+    passed: pricingValid,
+    message: pricingValid
+      ? course.isFree
+        ? 'Configured as a free course.'
+        : `Paid course priced at ₹${(course.pricePaise / 100).toFixed(2)}.`
+      : 'Paid courses must have a price greater than ₹0.',
+    actionHref: `/author/builder?courseId=${course.id}`,
+  });
+
+  const hasTopics = course.topics.length > 0;
+  const totalLessons = course.topics.reduce((acc, t) => acc + t.lessons.length, 0);
+  checks.push({
+    key: 'curriculum',
+    label: 'At least one topic and lesson',
+    passed: hasTopics && totalLessons > 0,
+    message:
+      hasTopics && totalLessons > 0
+        ? `${course.topics.length} topic(s) and ${totalLessons} lesson(s) ready.`
+        : 'Add at least 1 topic and 1 active lesson before publishing.',
+    actionHref: `/author/builder?courseId=${course.id}`,
+  });
+
+  const invalidAssessments = course.assessments.filter((a) => {
+    const latest = a.versions[0];
+    if (!latest || latest.questions.length === 0) return true;
+    return latest.questions.some((q) => {
+      const correctCount = q.options.filter((o) => o.isCorrect).length;
+      if (q.options.length < 2) return true;
+      return q.allowMultiple ? correctCount < 1 : correctCount !== 1;
+    });
+  });
+  checks.push({
+    key: 'assessments',
+    label: 'Mandatory assessments valid',
+    passed: invalidAssessments.length === 0,
+    message:
+      invalidAssessments.length === 0
+        ? course.assessments.length > 0
+          ? `${course.assessments.length} mandatory assessment(s) verified.`
+          : 'No mandatory assessments configured.'
+        : `${invalidAssessments.length} mandatory assessment(s) have missing questions or invalid correct-answer options.`,
+    actionHref: '/author/assessments',
+  });
+
+  const invalidAssignments = course.assignments.filter((a) => {
+    const criteria = a.rubric?.criteria ?? [];
+    const criteriaSum = criteria.reduce((sum, c) => sum + Number(c.maxMarks), 0);
+    return Number(a.maxMarks) <= 0 || criteria.length === 0 || Math.abs(criteriaSum - Number(a.maxMarks)) > 0.01;
+  });
+  checks.push({
+    key: 'assignments',
+    label: 'Mandatory assignments & rubrics valid',
+    passed: invalidAssignments.length === 0,
+    message:
+      invalidAssignments.length === 0
+        ? course.assignments.length > 0
+          ? `${course.assignments.length} mandatory assignment(s) have valid rubrics.`
+          : 'No mandatory assignments configured.'
+        : `${invalidAssignments.length} mandatory assignment(s) have missing rubric criteria or mismatched max marks.`,
+    actionHref: '/author/assignments',
+  });
+
+  const validInstructor = course.staffAssignments.some(
+    (s) =>
+      s.roleCode === 'INSTRUCTOR' &&
+      s.user.isActive &&
+      s.user.isEmailVerified &&
+      s.user.roles.some((r) => r.role.code === 'INSTRUCTOR')
+  );
+  checks.push({
+    key: 'instructor',
+    label: 'Valid instructor assigned',
+    passed: validInstructor,
+    message: validInstructor
+      ? 'At least one active, verified Instructor is assigned.'
+      : 'Assign an active, verified Instructor to monitor enrolled learners.',
+    actionHref: `/admin/courses/allocation?courseId=${course.id}`,
+  });
+
+  const needsAssessor = course.assignments.length > 0;
+  const validAssessor = course.staffAssignments.some(
+    (s) =>
+      s.roleCode === 'ASSESSOR' &&
+      s.user.isActive &&
+      s.user.isEmailVerified &&
+      s.user.roles.some((r) => r.role.code === 'ASSESSOR')
+  );
+  checks.push({
+    key: 'assessor',
+    label: 'Valid assessor assigned (when manual grading required)',
+    passed: !needsAssessor || validAssessor,
+    message: !needsAssessor
+      ? 'No mandatory manual assignments require an assessor.'
+      : validAssessor
+        ? 'At least one active, verified Assessor is assigned.'
+        : 'Course has mandatory assignments; assign an active, verified Assessor.',
+    actionHref: `/admin/courses/allocation?courseId=${course.id}`,
+  });
+
+  const prereqsValid = course.prerequisites.every((p) => p.prerequisiteCourse.status === 'PUBLISHED');
+  checks.push({
+    key: 'prerequisites',
+    label: 'Course prerequisites valid',
+    passed: prereqsValid,
+    message: prereqsValid
+      ? 'All prerequisite courses are published.'
+      : 'One or more prerequisite courses are not published yet.',
+  });
+
+  const mandatoryLessonsCount = course.topics.reduce(
+    (acc, t) => acc + t.lessons.filter((l) => l.isMandatory).length,
+    0
+  );
+  const certSatisfiable =
+    !course.certificateEnabled ||
+    mandatoryLessonsCount > 0 ||
+    course.assessments.length > 0 ||
+    course.assignments.length > 0;
+  checks.push({
+    key: 'certificate',
+    label: 'Certificate requirements satisfiable',
+    passed: certSatisfiable,
+    message: certSatisfiable
+      ? 'Certificate completion criteria can be satisfied by learners.'
+      : 'Enable at least one mandatory lesson, assessment, or assignment when certificates are enabled.',
+  });
+
+  return {
+    readyToPublish: checks.every((c) => c.passed),
+    checks,
+  };
+}
+
 router.get('/admin/courses/:courseId/review-detail', requireAuth, requireRoles('ADMIN'), async (req, res, next) => {
   try {
     const courseId = String(req.params.courseId);
-    const course = await prisma.course.findUnique({
-      where: { id: courseId },
-      include: {
-        category: true,
-        author: { select: { id: true, fullName: true, email: true } },
-        staffAssignments: { include: { user: { select: { id: true, fullName: true, email: true } } } },
-        prerequisites: { include: { prerequisiteCourse: { select: { id: true, title: true } } } },
-        certificateRequirement: true,
-        topics: {
-          orderBy: { orderIndex: 'asc' },
-          include: {
-            lessons: {
-              where: { isDeleted: false },
-              orderBy: { orderIndex: 'asc' },
-              include: { resources: true },
+    const [course, readiness] = await Promise.all([
+      prisma.course.findUnique({
+        where: { id: courseId },
+        include: {
+          category: true,
+          author: {
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              isActive: true,
+              isEmailVerified: true,
+              roles: { include: { role: true } },
             },
           },
-        },
-        assessments: {
-          include: {
-            versions: {
-              orderBy: { versionNumber: 'desc' },
-              take: 1,
-              include: { questions: { include: { options: true } } },
+          staffAssignments: {
+            orderBy: { assignedAt: 'desc' },
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  isActive: true,
+                  isEmailVerified: true,
+                  roles: { include: { role: true } },
+                },
+              },
             },
           },
+          prerequisites: { include: { prerequisiteCourse: { select: { id: true, title: true } } } },
+          certificateRequirement: true,
+          topics: {
+            orderBy: { orderIndex: 'asc' },
+            include: {
+              lessons: {
+                where: { isDeleted: false },
+                orderBy: { orderIndex: 'asc' },
+                include: { resources: true },
+              },
+            },
+          },
+          assessments: {
+            include: {
+              versions: {
+                orderBy: { versionNumber: 'desc' },
+                take: 1,
+                include: { questions: { include: { options: true } } },
+              },
+            },
+          },
+          assignments: {
+            include: { rubric: { include: { criteria: { orderBy: { orderIndex: 'asc' } } } } },
+          },
+          changeHistory: {
+            orderBy: { createdAt: 'desc' },
+            take: 20,
+            include: { actor: { select: { fullName: true } } },
+          },
+          _count: { select: { enrollments: true } },
         },
-        assignments: {
-          include: { rubric: { include: { criteria: { orderBy: { orderIndex: 'asc' } } } } },
+      }),
+      validateCoursePublishReadiness(courseId),
+    ]);
+    if (!course) throw Errors.notFound('Course');
+    sendSuccess(res, { course, readiness });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Staff Details Drawer / Page (Admin only, sanitized)
+router.get('/admin/staff/:userId', requireAuth, requireRoles('ADMIN'), async (req, res, next) => {
+  try {
+    const userId = String(req.params.userId);
+    const staff = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        isActive: true,
+        isEmailVerified: true,
+        lastLoginAt: true,
+        createdAt: true,
+        roles: { include: { role: true } },
+        authoredCourses: {
+          select: { id: true, title: true, status: true, createdAt: true, _count: { select: { enrollments: true } } },
         },
-        changeHistory: {
-          orderBy: { createdAt: 'desc' },
-          take: 20,
-          include: { actor: { select: { fullName: true } } },
+        courseStaffAssignments: {
+          orderBy: { assignedAt: 'desc' },
+          include: {
+            course: {
+              select: {
+                id: true,
+                title: true,
+                status: true,
+                _count: { select: { enrollments: true } },
+              },
+            },
+          },
         },
       },
     });
-    if (!course) throw Errors.notFound('Course');
-    sendSuccess(res, { course });
+    if (!staff) throw Errors.notFound('Staff member');
+
+    const assignedCourseIds = staff.courseStaffAssignments.map((a) => a.courseId);
+    const [pendingSubmissionsCount, gradedSubmissionsCount, auditHistory] = await Promise.all([
+      assignedCourseIds.length > 0
+        ? prisma.assignmentSubmission.count({
+            where: {
+              assignment: { courseId: { in: assignedCourseIds } },
+              status: { in: ['SUBMITTED', 'UNDER_REVIEW'] },
+            },
+          })
+        : Promise.resolve(0),
+      prisma.assignmentGrade.count({ where: { graderId: userId, isPublished: true } }),
+      prisma.auditLog.findMany({
+        where: {
+          action: { in: ['COURSE_STAFF_ASSIGNED', 'COURSE_STAFF_REMOVED'] },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+      }),
+    ]);
+
+    const assignmentHistory = auditHistory.filter((log) => {
+      const details = log.detailsJson as Record<string, unknown> | null;
+      return details?.staffUserId === userId;
+    });
+
+    sendSuccess(res, {
+      staff,
+      workload: {
+        authoredCoursesCount: staff.authoredCourses.length,
+        assignedCoursesCount: staff.courseStaffAssignments.length,
+        enrolledLearnersCount: staff.courseStaffAssignments.reduce(
+          (sum, a) => sum + (a.roleCode === 'INSTRUCTOR' ? a.course._count.enrollments : 0),
+          0
+        ),
+        pendingSubmissionsCount,
+        gradedSubmissionsCount,
+      },
+      assignmentHistory,
+    });
   } catch (err) {
     next(err);
   }
@@ -490,33 +786,113 @@ router.post(
   async (req, res, next) => {
     try {
       const courseId = String(req.params.courseId);
-      const assignment = await prisma.courseStaffAssignment.upsert({
-        where: {
-          courseId_userId_roleCode: {
-            courseId,
-            userId: req.body.userId,
-            roleCode: req.body.roleCode,
+      const { userId, roleCode } = req.body;
+
+      const [course, targetUser, existingAssignment] = await Promise.all([
+        prisma.course.findUnique({ where: { id: courseId }, select: { id: true, title: true } }),
+        prisma.user.findUnique({
+          where: { id: userId },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            isActive: true,
+            isEmailVerified: true,
+            roles: { include: { role: true } },
           },
-        },
-        update: {},
-        create: {
+        }),
+        prisma.courseStaffAssignment.findUnique({
+          where: { courseId_userId_roleCode: { courseId, userId, roleCode } },
+        }),
+      ]);
+
+      if (!course) throw Errors.notFound('Course');
+      if (!targetUser) throw Errors.notFound('Staff user');
+
+      if (!targetUser.isActive) {
+        throw new AppError({
+          statusCode: 400,
+          code: 'STAFF_INACTIVE',
+          message: 'This staff account is currently deactivated and cannot be assigned to a course.',
+          suggestion: 'Reactivate the staff account before assigning it.',
+        });
+      }
+
+      if (!targetUser.isEmailVerified) {
+        throw new AppError({
+          statusCode: 400,
+          code: 'STAFF_NOT_ACTIVATED',
+          message: 'This staff member has not activated their account yet.',
+          suggestion: 'Resend the staff invitation and wait for account activation.',
+        });
+      }
+
+      const roleLabelMap: Record<string, string> = {
+        INSTRUCTOR: 'Instructor',
+        ASSESSOR: 'Assessor',
+        COURSE_AUTHOR: 'Course Author',
+        ADMIN: 'Administrator',
+        LEARNER: 'Learner',
+      };
+
+      const hasExactRole = targetUser.roles.some((r) => r.role.code === roleCode);
+      if (!hasExactRole) {
+        const primaryRole = targetUser.roles[0]?.role.code;
+        const primaryLabel = primaryRole ? roleLabelMap[primaryRole] ?? primaryRole : 'another role';
+        const requestedLabel = roleLabelMap[roleCode] ?? roleCode;
+        throw new AppError({
+          statusCode: 422,
+          code: 'STAFF_ROLE_MISMATCH',
+          message: `This staff member is registered as a ${primaryLabel} and cannot be assigned as an ${requestedLabel}.`,
+          suggestion: `Select an active staff member with the ${requestedLabel} role.`,
+        });
+      }
+
+      if (existingAssignment) {
+        throw new AppError({
+          statusCode: 409,
+          code: 'DUPLICATE_STAFF_ASSIGNMENT',
+          message: `${targetUser.fullName} is already assigned to this course as ${roleLabelMap[roleCode]}.`,
+        });
+      }
+
+      const assignment = await prisma.courseStaffAssignment.create({
+        data: {
           courseId,
-          userId: req.body.userId,
-          roleCode: req.body.roleCode,
+          userId,
+          roleCode,
           assignedBy: req.user!.id,
         },
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              isActive: true,
+              isEmailVerified: true,
+              roles: { include: { role: true } },
+            },
+          },
+        },
       });
+
       await recordAuditLog({
         actorId: req.user!.id,
         action: 'COURSE_STAFF_ASSIGNED',
         entityType: 'Course',
         entityId: courseId,
-        details: { staffUserId: req.body.userId, roleCode: req.body.roleCode },
+        details: { staffUserId: userId, roleCode, assignmentId: assignment.id },
       });
-      sendSuccess(res, {
-        assignment,
-        message: 'The staff member has been assigned to this course successfully.',
-      });
+
+      sendSuccess(
+        res,
+        {
+          assignment,
+          message: `${targetUser.fullName} has been assigned to ${course.title} as ${roleLabelMap[roleCode]}.`,
+        },
+        201
+      );
     } catch (err) {
       next(err);
     }
@@ -525,15 +901,48 @@ router.post(
 
 router.delete('/admin/courses/:courseId/staff/:assignmentId', requireAuth, requireRoles('ADMIN'), async (req, res, next) => {
   try {
+    const courseId = String(req.params.courseId);
     const assignmentId = String(req.params.assignmentId);
+
+    const existing = await prisma.courseStaffAssignment.findFirst({
+      where: { id: assignmentId, courseId },
+      include: { user: { select: { fullName: true } } },
+    });
+    if (!existing) throw Errors.notFound('Staff assignment');
+
     await prisma.courseStaffAssignment.delete({ where: { id: assignmentId } });
+
+    let warning: string | null = null;
+    if (existing.roleCode === 'ASSESSOR') {
+      const [remainingAssessors, pendingSubmissions] = await Promise.all([
+        prisma.courseStaffAssignment.count({
+          where: { courseId, roleCode: 'ASSESSOR' },
+        }),
+        prisma.assignmentSubmission.count({
+          where: {
+            assignment: { courseId },
+            status: { in: ['SUBMITTED', 'UNDER_REVIEW'] },
+          },
+        }),
+      ]);
+      if (remainingAssessors === 0 && pendingSubmissions > 0) {
+        warning = `Removing ${existing.user.fullName} leaves ${pendingSubmissions} pending submission(s) without an assigned assessor. Assign another eligible assessor to continue grading.`;
+      }
+    }
+
     await recordAuditLog({
       actorId: req.user!.id,
       action: 'COURSE_STAFF_REMOVED',
       entityType: 'CourseStaffAssignment',
       entityId: assignmentId,
+      details: { courseId, staffUserId: existing.userId, roleCode: existing.roleCode },
     });
-    sendSuccess(res, { message: 'Staff assignment removed successfully.' });
+
+    sendSuccess(res, {
+      removedAssignmentId: assignmentId,
+      warning,
+      message: 'Staff assignment removed successfully.',
+    });
   } catch (err) {
     next(err);
   }
@@ -563,6 +972,20 @@ router.post(
           message: 'Please provide clear feedback explaining what changes are required.',
           fieldErrors: { reviewNotes: ['Feedback is required when requesting changes.'] },
         });
+      }
+
+      if (req.body.decision === 'PUBLISH') {
+        const readiness = await validateCoursePublishReadiness(courseId);
+        if (readiness && !readiness.readyToPublish) {
+          const failing = readiness.checks.filter((c) => !c.passed);
+          throw new AppError({
+            statusCode: 400,
+            code: 'COURSE_NOT_READY_FOR_PUBLISH',
+            message: `Cannot publish course yet: ${failing.map((f) => f.label).join(', ')}.`,
+            suggestion: failing[0]?.message,
+            details: { failingChecks: failing },
+          });
+        }
       }
 
       const targetStatus =
