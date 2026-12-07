@@ -92,10 +92,10 @@ export function PortalShell({ portalTitle, sections, breadcrumbs, children }: Po
                   href={item.href}
                   title={collapsed && !isMobile ? item.label : undefined}
                   onClick={() => isMobile && setMobileOpen(false)}
-                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
+                  className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium transition-all duration-150 ${
                     active
-                      ? 'bg-[#0D9488] text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-[#F0FDFA] hover:text-[#0F766E]'
+                      ? 'bg-[#0D9488] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-[#F0FDFA] hover:text-[#0F766E] hover:translate-x-0.5'
                   }`}
                 >
                   <span className="shrink-0">{item.icon}</span>
@@ -255,7 +255,7 @@ export function PortalShell({ portalTitle, sections, breadcrumbs, children }: Po
                 )}
               </button>
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl z-50">
+                <div className="animate-scale-in absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xl z-50">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                     <span className="text-sm font-bold text-zinc-900">Notifications</span>
                     <button

@@ -58,25 +58,29 @@ export default function HomePage() {
       <Navbar />
 
       <main className="flex-1">
-        {/* Hero Section with Pastel Mint + Lavender Tint */}
+        {/* Hero Section with Pastel Mint + Lavender Tint & Ambient Glow */}
         <section className="relative overflow-hidden border-b border-slate-200 bg-gradient-to-br from-[#F0FDFA] via-white to-[#F5F3FF]">
-          <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
+          <div aria-hidden="true" className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-teal-200/35 blur-3xl" />
+          <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-0 h-80 w-80 rounded-full bg-violet-200/30 blur-3xl" />
+          <div className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
             <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
               <div className="lg:col-span-7">
-                <div className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-white/90 px-3.5 py-1 text-xs font-semibold text-[#0D9488] shadow-xs">
+                <div className="animate-fade-in-up inline-flex items-center gap-2 rounded-full border border-teal-200 bg-white/95 px-4 py-1.5 text-xs font-bold text-[#0D9488] shadow-xs">
                   <Sparkles className="h-3.5 w-3.5" />
                   Structured Learning & Verified Mastery
                 </div>
-                <h1 className="mt-5 text-4xl font-extrabold tracking-tight text-zinc-900 sm:text-5xl lg:text-[56px] lg:leading-[1.08]">
+                <h1 className="animate-fade-in-up stagger-1 mt-5 text-4xl font-extrabold tracking-tight text-zinc-900 sm:text-5xl lg:text-[60px] lg:leading-[1.06]">
                   Learn with structure. Prove skills with{' '}
-                  <span className="text-[#0D9488]">verified mastery.</span>
+                  <span className="bg-gradient-to-r from-[#0D9488] to-[#0F766E] bg-clip-text text-transparent">
+                    verified mastery.
+                  </span>
                 </h1>
-                <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
+                <p className="animate-fade-in-up stagger-2 mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-[18px]">
                   EduSphere combines guided video and text lessons, timed assessments, rubric-evaluated
                   assignments, and QR-verifiable certificates in a calm, distraction-free workspace.
                 </p>
 
-                <form onSubmit={handleSearch} className="mt-7 flex max-w-xl flex-col gap-3 sm:flex-row">
+                <form onSubmit={handleSearch} className="animate-fade-in-up stagger-3 mt-8 flex max-w-xl flex-col gap-3 sm:flex-row">
                   <div className="relative flex-1">
                     <Search className="pointer-events-none absolute top-3.5 left-4 h-4 w-4 text-slate-400" />
                     <input
@@ -84,26 +88,26 @@ export default function HomePage() {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search courses (e.g., Python, SQL, Web)..."
-                      className="w-full rounded-xl border border-slate-300 bg-white py-3 pr-4 pl-10 text-sm text-zinc-900 shadow-xs placeholder:text-slate-400 focus:border-[#0D9488] focus:ring-2 focus:ring-teal-500/20 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-300 bg-white py-3.5 pr-4 pl-10 text-sm text-zinc-900 shadow-xs placeholder:text-slate-400 transition focus:border-[#0D9488] focus:ring-2 focus:ring-teal-500/20 focus:outline-none"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#0F766E] transition-colors"
+                    className="btn-press inline-flex items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-[#0F766E] hover:shadow-md"
                   >
                     Explore Courses
                     <ArrowRight className="h-4 w-4" />
                   </button>
                 </form>
 
-                <div className="mt-5 flex flex-wrap items-center gap-3">
+                <div className="animate-fade-in-up stagger-4 mt-6 flex flex-wrap items-center gap-3">
                   <Link
                     href="/register"
-                    className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-zinc-900 hover:bg-slate-50 transition-colors"
+                    className="btn-press rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-zinc-900 hover:border-[#0D9488] hover:bg-slate-50"
                   >
                     Start Learning Free
                   </Link>
-                  <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-600 pl-1">
+                  <div className="flex flex-wrap items-center gap-4 text-[13px] font-medium text-slate-600 pl-1">
                     <span className="flex items-center gap-1.5">
                       <CheckCircle2 className="h-4 w-4 text-[#0D9488]" />
                       Sequential unlocking
@@ -120,9 +124,18 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="relative lg:col-span-5">
-                <div className="relative rounded-3xl border border-teal-100 bg-white/75 p-4 shadow-lg backdrop-blur-sm">
+              <div className="relative lg:col-span-5 animate-scale-in">
+                <div className="relative rounded-3xl border border-teal-100/90 bg-white/80 p-4 shadow-xl backdrop-blur-sm">
                   <HeroLearningIllustration />
+                  <div className="animate-float-delayed absolute -top-4 -right-2 hidden rounded-2xl border border-violet-200/80 bg-white px-3.5 py-2.5 shadow-md sm:flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F5F3FF] text-violet-600">
+                      <FileCheck2 className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-bold text-zinc-900">Rubric & MCQ Engine</p>
+                      <p className="text-[11px] text-slate-500">Deterministic grading</p>
+                    </div>
+                  </div>
                   <div className="animate-float-slow absolute -bottom-4 -left-3 hidden rounded-2xl border border-teal-200 bg-white px-4 py-3 shadow-md sm:flex items-center gap-3">
                     <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0D9488]">
                       <Award className="h-5 w-5" />
@@ -255,15 +268,18 @@ export default function HomePage() {
                   bg: 'bg-[#FFFBEB] border-amber-200/70',
                 },
               ].map((item) => (
-                <div key={item.step} className={`rounded-2xl border p-6 ${item.bg}`}>
+                <div
+                  key={item.step}
+                  className={`group rounded-2xl border p-6 transition-all duration-200 hover:-translate-y-1 hover:shadow-md ${item.bg}`}
+                >
                   <div className="flex items-center justify-between">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#0D9488] shadow-xs">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-[#0D9488] shadow-xs transition-transform duration-200 group-hover:scale-105">
                       {item.icon}
                     </span>
                     <span className="text-xs font-bold tracking-wider text-slate-500">STEP {item.step}</span>
                   </div>
                   <h3 className="mt-4 text-base font-bold text-zinc-900">{item.title}</h3>
-                  <p className="mt-2 text-sm text-slate-600">{item.desc}</p>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">{item.desc}</p>
                 </div>
               ))}
             </div>

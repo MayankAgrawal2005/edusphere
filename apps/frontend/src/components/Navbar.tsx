@@ -12,24 +12,24 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/80 glass-surface transition-all">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-2.5 text-zinc-900 focus:outline-none">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0D9488] text-white shadow-xs">
+        <Link href="/" className="group flex items-center gap-2.5 text-zinc-900 focus:outline-none">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0D9488] text-white shadow-xs transition-transform duration-200 group-hover:scale-105">
             <GraduationCap className="h-5 w-5" />
           </span>
-          <span className="text-lg font-bold tracking-tight">EduSphere</span>
+          <span className="text-xl font-extrabold tracking-tight">EduSphere</span>
         </Link>
 
         <nav className="hidden items-center gap-7 md:flex">
-          <Link href="/" className="text-sm font-medium text-slate-600 hover:text-[#0D9488] transition-colors">
+          <Link href="/" className="text-[14px] font-semibold text-slate-600 hover:text-[#0D9488] transition-colors">
             Home
           </Link>
-          <Link href="/courses" className="text-sm font-medium text-slate-600 hover:text-[#0D9488] transition-colors">
+          <Link href="/courses" className="text-[14px] font-semibold text-slate-600 hover:text-[#0D9488] transition-colors">
             Explore Courses
           </Link>
-          <Link href="/#categories" className="text-sm font-medium text-slate-600 hover:text-[#0D9488] transition-colors">
+          <Link href="/#categories" className="text-[14px] font-semibold text-slate-600 hover:text-[#0D9488] transition-colors">
             Categories
           </Link>
-          <Link href="/#how-it-works" className="text-sm font-medium text-slate-600 hover:text-[#0D9488] transition-colors">
+          <Link href="/#how-it-works" className="text-[14px] font-semibold text-slate-600 hover:text-[#0D9488] transition-colors">
             How It Works
           </Link>
         </nav>
@@ -80,7 +80,7 @@ export function Navbar() {
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-slate-200 bg-white px-4 py-4 md:hidden">
+        <div className="animate-fade-in-up border-t border-slate-200 bg-white px-4 py-4 md:hidden">
           <div className="flex flex-col gap-3">
             <Link href="/" onClick={() => setMobileOpen(false)} className="text-sm font-medium text-zinc-900">
               Home
