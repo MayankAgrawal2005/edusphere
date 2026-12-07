@@ -1,292 +1,170 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import { Activity, BookCheck, RefreshCw, ShieldCheck, Users } from 'lucide-react';
-import { ApiClientError, apiFetch } from '@/lib/api';
-import { PortalLayout, NavItem } from '@/components/PortalLayout';
+import React from 'react';
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Award,
+  BookCheck,
+  BookOpen,
+  CreditCard,
+  FileCheck2,
+  GraduationCap,
+  ShieldCheck,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { formatDateTimeIST, formatPaiseToINR } from '@edusphere/shared';
+import { apiFetch } from '@/lib/api';
+import { PortalShell } from '@/components/ui/PortalShell';
+import { adminSections } from '@/components/nav-config';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { StatCard } from '@/components/ui/StatCard';
+import { SkeletonCard, SkeletonTable } from '@/components/ui/Skeleton';
+import { ErrorState } from '@/components/ui/ErrorState';
 
-const adminNav: NavItem[] = [
-  { label: 'Overview & Governance', href: '/admin', icon: <ShieldCheck className="h-4 w-4" /> },
-];
-
-export default function AdminDashboardPage() {
-  const queryClient = useQueryClient();
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteName, setInviteName] = useState('');
-  const [inviteRole, setInviteRole] = useState('INSTRUCTOR');
-
-  const { data: overview } = useQuery({
+export default function AdminOverviewPage() {
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['admin-overview'],
     queryFn: () =>
       apiFetch<{
         metrics: {
-          totalUsers: number;
-          activeUsers: number;
-          totalCourses: number;
+          totalLearners: number;
+          activeInstructors: number;
+          courseAuthors: number;
+          assessors: number;
           publishedCourses: number;
           pendingReviewCourses: number;
           totalEnrollments: number;
+          pendingEvaluations: number;
           issuedCertificates: number;
+          verifiedPaymentsPaise: number;
           failedJobs: number;
         };
+        recentAudits: Array<{
+          id: string;
+          action: string;
+          entityType: string;
+          createdAt: string;
+          actor?: { fullName: string } | null;
+        }>;
       }>('/admin/overview'),
   });
 
-  const { data: usersData } = useQuery({
-    queryKey: ['admin-users'],
-    queryFn: () =>
-      apiFetch<{
-        users: Array<{
-          id: string;
-          email: string;
-          fullName: string;
-          isActive: boolean;
-          roles: Array<{ role: { code: string } }>;
-        }>;
-      }>('/users'),
-  });
-
-  const { data: coursesData } = useQuery({
-    queryKey: ['admin-courses'],
-    queryFn: () =>
-      apiFetch<{ courses: Array<{ id: string; title: string; status: string }> }>('/courses?scope=admin'),
-  });
-
-  const { data: failedJobsData } = useQuery({
-    queryKey: ['admin-failed-jobs'],
-    queryFn: () =>
-      apiFetch<{ jobs: Array<{ id: string; jobName: string; errorMessage: string; resolvedAt?: string | null }> }>(
-        '/admin/failed-jobs'
-      ),
-  });
-
-  const reviewCourse = useMutation({
-    mutationFn: ({ courseId, decision }: { courseId: string; decision: 'PUBLISH' | 'REQUEST_CHANGES' | 'ARCHIVE' }) =>
-      apiFetch<{ message: string }>(`/admin/courses/${courseId}/review`, {
-        method: 'POST',
-        body: JSON.stringify({ decision }),
-      }),
-    onSuccess: (res) => {
-      toast.success(res.message);
-      void queryClient.invalidateQueries({ queryKey: ['admin-courses'] });
-      void queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
-    },
-    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Action failed.'),
-  });
-
-  const toggleUser = useMutation({
-    mutationFn: ({ userId, isActive }: { userId: string; isActive: boolean }) =>
-      apiFetch<{ message: string }>(`/users/${userId}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ isActive }),
-      }),
-    onSuccess: (res) => {
-      toast.success(res.message);
-      void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
-    },
-    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Action failed.'),
-  });
-
-  const inviteStaff = useMutation({
-    mutationFn: () =>
-      apiFetch<{ message: string }>('/staff/invitations', {
-        method: 'POST',
-        body: JSON.stringify({ email: inviteEmail, fullName: inviteName, roleCode: inviteRole }),
-      }),
-    onSuccess: (res) => {
-      toast.success(res.message);
-      setInviteEmail('');
-      setInviteName('');
-    },
-    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Invitation failed.'),
-  });
-
-  const retryJob = useMutation({
-    mutationFn: (jobId: string) =>
-      apiFetch<{ message: string }>(`/admin/failed-jobs/${jobId}/retry`, { method: 'POST' }),
-    onSuccess: (res) => {
-      toast.success(res.message);
-      void queryClient.invalidateQueries({ queryKey: ['admin-failed-jobs'] });
-    },
-  });
-
-  const m = overview?.metrics;
+  const m = data?.metrics;
 
   return (
-    <PortalLayout
-      portalTitle="Administrator Portal"
-      navItems={adminNav}
-      breadcrumbs={[{ label: 'Admin' }, { label: 'Platform Overview' }]}
+    <PortalShell
+      portalTitle="Administrator"
+      sections={adminSections}
+      breadcrumbs={[{ label: 'Admin' }, { label: 'Overview' }]}
     >
-      <h1 className="text-2xl font-bold text-slate-900">Platform Administration</h1>
-      <p className="mt-1 text-sm text-slate-600">Manage users, course publishing approvals, and system operations.</p>
+      <PageHeader
+        title="Platform Overview"
+        description="Real-time operational metrics, governance queues, and recent platform activity."
+        actions={
+          <div className="flex gap-2">
+            <Link
+              href="/admin/courses/review"
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-900 hover:bg-slate-50"
+            >
+              Course Review Queue ({m?.pendingReviewCourses ?? 0})
+            </Link>
+            <Link
+              href="/admin/staff"
+              className="rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E]"
+            >
+              Manage Staff
+            </Link>
+          </div>
+        }
+      />
 
-      {m && (
-        <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <p className="text-xs text-slate-500">Total Users</p>
-            <p className="mt-1 text-2xl font-bold text-slate-900">{m.totalUsers}</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <p className="text-xs text-slate-500">Published Courses</p>
-            <p className="mt-1 text-2xl font-bold text-indigo-600">{m.publishedCourses}</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <p className="text-xs text-slate-500">Total Enrollments</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-600">{m.totalEnrollments}</p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <p className="text-xs text-slate-500">Issued Certificates</p>
-            <p className="mt-1 text-2xl font-bold text-slate-900">{m.issuedCertificates}</p>
-          </div>
-        </div>
-      )}
-
-      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Course Review Queue */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6">
-          <div className="flex items-center gap-2">
-            <BookCheck className="h-5 w-5 text-indigo-600" />
-            <h2 className="text-base font-semibold text-slate-900">Course Governance</h2>
-          </div>
-          <div className="mt-4 space-y-3">
-            {(coursesData?.courses ?? []).map((c) => (
-              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{c.title}</p>
-                  <p className="text-xs text-slate-500">{c.status}</p>
-                </div>
-                <div className="flex gap-2">
-                  {c.status === 'IN_REVIEW' && (
-                    <button
-                      type="button"
-                      onClick={() => reviewCourse.mutate({ courseId: c.id, decision: 'PUBLISH' })}
-                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      Approve & Publish
-                    </button>
-                  )}
-                  {c.status === 'PUBLISHED' && (
-                    <button
-                      type="button"
-                      onClick={() => reviewCourse.mutate({ courseId: c.id, decision: 'ARCHIVE' })}
-                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700"
-                    >
-                      Archive
-                    </button>
-                  )}
-                </div>
-              </div>
+      {isLoading ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              <SkeletonCard key={i} />
             ))}
           </div>
+          <SkeletonTable rows={4} cols={4} />
         </div>
-
-        {/* Invite Staff */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-3">
-          <div className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-indigo-600" />
-            <h2 className="text-base font-semibold text-slate-900">Invite Staff Member</h2>
+      ) : error || !m ? (
+        <ErrorState
+          message={error instanceof Error ? error.message : 'Unable to load platform overview.'}
+          onRetry={() => void refetch()}
+        />
+      ) : (
+        <div className="space-y-8">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <StatCard label="Learners" value={m.totalLearners} icon={<Users className="h-5 w-5" />} tone="mint" />
+            <StatCard label="Active Instructors" value={m.activeInstructors} icon={<UserCheck className="h-5 w-5" />} tone="peach" />
+            <StatCard label="Course Authors" value={m.courseAuthors} icon={<BookOpen className="h-5 w-5" />} tone="lavender" />
+            <StatCard label="Assessors" value={m.assessors} icon={<ShieldCheck className="h-5 w-5" />} tone="amber" />
+            <StatCard label="Published Courses" value={m.publishedCourses} icon={<BookCheck className="h-5 w-5" />} tone="mint" />
+            <StatCard label="Pending Approvals" value={m.pendingReviewCourses} icon={<BookCheck className="h-5 w-5" />} tone="amber" />
+            <StatCard label="Enrollments" value={m.totalEnrollments} icon={<GraduationCap className="h-5 w-5" />} tone="lavender" />
+            <StatCard label="Pending Reviews" value={m.pendingEvaluations} icon={<FileCheck2 className="h-5 w-5" />} tone="peach" />
+            <StatCard label="Certificates Issued" value={m.issuedCertificates} icon={<Award className="h-5 w-5" />} tone="mint" />
+            <StatCard
+              label="Verified Payments"
+              value={m.verifiedPaymentsPaise > 0 ? formatPaiseToINR(m.verifiedPaymentsPaise) : '₹0'}
+              icon={<CreditCard className="h-5 w-5" />}
+              tone="neutral"
+            />
           </div>
-          <input
-            value={inviteName}
-            onChange={(e) => setInviteName(e.target.value)}
-            placeholder="Full name"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            value={inviteEmail}
-            onChange={(e) => setInviteEmail(e.target.value)}
-            placeholder="staff@edusphere.test"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <select
-            value={inviteRole}
-            onChange={(e) => setInviteRole(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          >
-            <option value="INSTRUCTOR">Instructor</option>
-            <option value="COURSE_AUTHOR">Course Author</option>
-            <option value="ASSESSOR">Assessor</option>
-          </select>
-          <button
-            type="button"
-            disabled={inviteStaff.isPending}
-            onClick={() => inviteStaff.mutate()}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white"
-          >
-            Send Staff Invitation
-          </button>
-        </div>
-      </div>
 
-      {/* User Management */}
-      <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6">
-        <h2 className="text-base font-semibold text-slate-900">User Management</h2>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
-              <tr>
-                <th className="px-4 py-2.5">Name</th>
-                <th className="px-4 py-2.5">Email</th>
-                <th className="px-4 py-2.5">Role</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(usersData?.users ?? []).map((u) => (
-                <tr key={u.id}>
-                  <td className="px-4 py-2.5 font-medium text-slate-900">{u.fullName}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{u.email}</td>
-                  <td className="px-4 py-2.5 text-xs">{u.roles.map((r) => r.role.code).join(', ')}</td>
-                  <td className="px-4 py-2.5 text-xs">{u.isActive ? 'Active' : 'Inactive'}</td>
-                  <td className="px-4 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => toggleUser.mutate({ userId: u.id, isActive: !u.isActive })}
-                      className="text-xs font-medium text-indigo-600 hover:underline"
-                    >
-                      {u.isActive ? 'Deactivate' : 'Activate'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Failed Jobs */}
-      {(failedJobsData?.jobs ?? []).length > 0 && (
-        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6">
-          <div className="flex items-center gap-2">
-            <Activity className="h-5 w-5 text-amber-600" />
-            <h2 className="text-base font-semibold text-slate-900">Failed Background Jobs</h2>
-          </div>
-          <div className="mt-3 space-y-2">
-            {failedJobsData!.jobs.map((j) => (
-              <div key={j.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-3 text-xs">
-                <div>
-                  <p className="font-semibold">{j.jobName}</p>
-                  <p className="text-slate-600">{j.errorMessage}</p>
-                </div>
-                {!j.resolvedAt && (
-                  <button
-                    type="button"
-                    onClick={() => retryJob.mutate(j.id)}
-                    className="inline-flex items-center gap-1 rounded bg-indigo-600 px-3 py-1.5 font-semibold text-white"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    Retry
-                  </button>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-zinc-900">Recent Audit Activity</h2>
+                <Link href="/admin/audit-logs" className="text-xs font-semibold text-[#0D9488] hover:underline">
+                  View all logs →
+                </Link>
+              </div>
+              <div className="mt-4 divide-y divide-slate-100">
+                {data.recentAudits.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-slate-500">No recent audit logs.</p>
+                ) : (
+                  data.recentAudits.map((log) => (
+                    <div key={log.id} className="flex items-center justify-between py-3 text-sm">
+                      <div>
+                        <p className="font-semibold text-zinc-900">{log.action.replace(/_/g, ' ')}</p>
+                        <p className="text-xs text-slate-500">
+                          {log.entityType} · {log.actor?.fullName ?? 'System'}
+                        </p>
+                      </div>
+                      <span className="text-xs text-slate-500">{formatDateTimeIST(log.createdAt)}</span>
+                    </div>
+                  ))
                 )}
               </div>
-            ))}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
+              <h2 className="text-base font-bold text-zinc-900">Quick Actions</h2>
+              <Link
+                href="/admin/courses/review"
+                className="block rounded-xl border border-amber-200 bg-[#FFFBEB] p-3.5 text-sm font-semibold text-zinc-900 hover:shadow-xs"
+              >
+                Review Pending Courses ({m.pendingReviewCourses})
+              </Link>
+              <Link
+                href="/admin/courses/allocation"
+                className="block rounded-xl border border-teal-200 bg-[#F0FDFA] p-3.5 text-sm font-semibold text-zinc-900 hover:shadow-xs"
+              >
+                Allocate Instructors & Assessors
+              </Link>
+              <Link
+                href="/admin/failed-jobs"
+                className="block rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm font-semibold text-zinc-900 hover:shadow-xs"
+              >
+                Inspect Failed Jobs ({m.failedJobs})
+              </Link>
+            </div>
           </div>
         </div>
       )}
-    </PortalLayout>
+    </PortalShell>
   );
 }

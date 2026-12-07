@@ -24,6 +24,7 @@ import uploadsRoutes from './modules/uploads/uploads.routes';
 import notificationsRoutes from './modules/notifications/notifications.routes';
 import analyticsRoutes from './modules/analytics/analytics.routes';
 import adminRoutes from './modules/admin/admin.routes';
+import instructorRoutes from './modules/instructor/instructor.routes';
 
 export function createApp() {
   const app = express();
@@ -128,6 +129,7 @@ export function createApp() {
   app.use('/api/v1', notificationsRoutes);
   app.use('/api/v1', analyticsRoutes);
   app.use('/api/v1', adminRoutes);
+  app.use('/api/v1', instructorRoutes);
 
   app.use(errorHandler);
   return app;

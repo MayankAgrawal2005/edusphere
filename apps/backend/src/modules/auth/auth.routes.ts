@@ -265,6 +265,41 @@ router.post('/verify-email', async (req, res, next) => {
   }
 });
 
+router.get('/invitation-info', async (req, res, next) => {
+  try {
+    const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    if (!token) {
+      sendSuccess(res, { valid: false, status: 'INVALID' });
+      return;
+    }
+    const invite = await prisma.staffInvitation.findUnique({
+      where: { tokenHash: hashToken(token) },
+      select: { fullName: true, email: true, roleCode: true, acceptedAt: true, expiresAt: true },
+    });
+    if (!invite) {
+      sendSuccess(res, { valid: false, status: 'INVALID' });
+      return;
+    }
+    if (invite.acceptedAt) {
+      sendSuccess(res, { valid: false, status: 'USED', fullName: invite.fullName, roleCode: invite.roleCode });
+      return;
+    }
+    if (invite.expiresAt < new Date()) {
+      sendSuccess(res, { valid: false, status: 'EXPIRED', fullName: invite.fullName, roleCode: invite.roleCode });
+      return;
+    }
+    sendSuccess(res, {
+      valid: true,
+      status: 'VALID',
+      fullName: invite.fullName,
+      email: invite.email,
+      roleCode: invite.roleCode,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post('/accept-invitation', validateBody(acceptInviteSchema), async (req, res, next) => {
   try {
     const invite = await prisma.staffInvitation.findUnique({

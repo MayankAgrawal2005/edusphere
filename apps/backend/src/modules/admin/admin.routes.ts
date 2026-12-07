@@ -19,35 +19,186 @@ router.get('/admin/overview', requireAuth, requireRoles('ADMIN'), async (_req, r
     const [
       totalUsers,
       activeUsers,
+      totalLearners,
+      activeInstructors,
+      courseAuthors,
+      assessors,
       totalCourses,
       publishedCourses,
       pendingReviewCourses,
       totalEnrollments,
+      pendingEvaluations,
       issuedCertificates,
+      paymentAgg,
       failedJobs,
+      recentAudits,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: { isActive: true } }),
+      prisma.userRole.count({ where: { role: { code: 'LEARNER' } } }),
+      prisma.userRole.count({ where: { role: { code: 'INSTRUCTOR' }, user: { isActive: true } } }),
+      prisma.userRole.count({ where: { role: { code: 'COURSE_AUTHOR' } } }),
+      prisma.userRole.count({ where: { role: { code: 'ASSESSOR' } } }),
       prisma.course.count(),
       prisma.course.count({ where: { status: 'PUBLISHED' } }),
       prisma.course.count({ where: { status: 'IN_REVIEW' } }),
       prisma.enrollment.count(),
+      prisma.assignmentSubmission.count({ where: { status: { in: ['SUBMITTED', 'UNDER_REVIEW'] } } }),
       prisma.certificate.count({ where: { isRevoked: false } }),
+      prisma.payment.aggregate({
+        where: { status: 'CAPTURED' },
+        _sum: { amountPaise: true },
+        _count: { id: true },
+      }),
       prisma.failedJob.count({ where: { resolvedAt: null } }),
+      prisma.auditLog.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+        include: { actor: { select: { fullName: true, email: true } } },
+      }),
     ]);
 
     sendSuccess(res, {
       metrics: {
         totalUsers,
         activeUsers,
+        totalLearners,
+        activeInstructors,
+        courseAuthors,
+        assessors,
         totalCourses,
         publishedCourses,
         pendingReviewCourses,
         totalEnrollments,
+        pendingEvaluations,
         issuedCertificates,
+        verifiedPaymentsPaise: paymentAgg._sum.amountPaise ?? 0,
+        verifiedPaymentsCount: paymentAgg._count.id ?? 0,
         failedJobs,
       },
+      recentAudits,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Staff Management (Staff users + Invitations)
+router.get('/admin/staff', requireAuth, requireRoles('ADMIN'), async (req, res, next) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const role = typeof req.query.role === 'string' ? req.query.role.trim() : '';
+
+    const [staffUsers, invitations] = await Promise.all([
+      prisma.user.findMany({
+        where: {
+          roles: {
+            some: {
+              role: {
+                code: role
+                  ? (role as RoleCode)
+                  : { in: ['INSTRUCTOR', 'COURSE_AUTHOR', 'ASSESSOR', 'ADMIN'] },
+              },
+            },
+          },
+          ...(search
+            ? {
+                OR: [
+                  { fullName: { contains: search, mode: 'insensitive' } },
+                  { email: { contains: search, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          isActive: true,
+          isEmailVerified: true,
+          createdAt: true,
+          roles: { include: { role: { select: { code: true, name: true } } } },
+          courseStaffAssignments: {
+            include: { course: { select: { id: true, title: true } } },
+          },
+        },
+      }),
+      prisma.staffInvitation.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        include: { invitedBy: { select: { fullName: true } } },
+      }),
+    ]);
+
+    sendSuccess(res, { staffUsers, invitations });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Learner Management
+router.get('/admin/learners', requireAuth, requireRoles('ADMIN'), async (req, res, next) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const status = typeof req.query.status === 'string' ? req.query.status : '';
+    const learners = await prisma.user.findMany({
+      where: {
+        roles: { some: { role: { code: 'LEARNER' } } },
+        ...(status === 'active' ? { isActive: true } : status === 'inactive' ? { isActive: false } : {}),
+        ...(search
+          ? {
+              OR: [
+                { fullName: { contains: search, mode: 'insensitive' } },
+                { email: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        isActive: true,
+        isEmailVerified: true,
+        createdAt: true,
+        lastLoginAt: true,
+        enrollments: { select: { id: true, status: true, progressPercentage: true } },
+        _count: { select: { certificates: true } },
+      },
+    });
+    sendSuccess(res, { learners });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/admin/learners/:userId', requireAuth, requireRoles('ADMIN'), async (req, res, next) => {
+  try {
+    const userId = String(req.params.userId);
+    const learner = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        isActive: true,
+        isEmailVerified: true,
+        createdAt: true,
+        lastLoginAt: true,
+        profile: true,
+        enrollments: {
+          include: {
+            course: { select: { id: true, title: true, slug: true } },
+            certificate: { select: { id: true, certificateNumber: true, issuedAt: true, isRevoked: true } },
+          },
+        },
+        certificates: { include: { course: { select: { title: true } } } },
+      },
+    });
+    if (!learner) throw Errors.notFound('Learner');
+    sendSuccess(res, { learner });
   } catch (err) {
     next(err);
   }
@@ -88,7 +239,7 @@ router.get('/users', requireAuth, requireRoles('ADMIN'), async (req, res, next) 
   }
 });
 
-// Activate / Deactivate Account
+// Activate / Deactivate Account (protects last active ADMIN)
 router.patch('/users/:userId/status', requireAuth, requireRoles('ADMIN'), async (req, res, next) => {
   try {
     const userId = String(req.params.userId);
@@ -100,6 +251,27 @@ router.patch('/users/:userId/status', requireAuth, requireRoles('ADMIN'), async 
         message: 'You cannot deactivate your own administrator account.',
       });
     }
+
+    if (!isActive) {
+      const target = await prisma.user.findUnique({
+        where: { id: userId },
+        include: { roles: { include: { role: true } } },
+      });
+      const isAdmin = target?.roles.some((r) => r.role.code === 'ADMIN');
+      if (isAdmin) {
+        const activeAdmins = await prisma.user.count({
+          where: { isActive: true, roles: { some: { role: { code: 'ADMIN' } } } },
+        });
+        if (activeAdmins <= 1) {
+          throw new AppError({
+            statusCode: 400,
+            code: 'VALIDATION_FAILED',
+            message: 'Cannot deactivate the last active administrator account.',
+          });
+        }
+      }
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
       const u = await tx.user.update({ where: { id: userId }, data: { isActive } });
       if (!isActive) {
@@ -119,14 +291,14 @@ router.patch('/users/:userId/status', requireAuth, requireRoles('ADMIN'), async 
     });
     sendSuccess(res, {
       user: { id: updated.id, isActive: updated.isActive },
-      message: isActive ? 'User account activated.' : 'User account deactivated.',
+      message: isActive ? 'Account activated successfully.' : 'Account deactivated successfully.',
     });
   } catch (err) {
     next(err);
   }
 });
 
-// Invite Staff
+// Invite Staff (invalidates previous pending invitations for the same email)
 router.post(
   '/staff/invitations',
   requireAuth,
@@ -134,48 +306,177 @@ router.post(
   validateBody(
     z.object({
       email: z.string().trim().email('Please enter a valid email address.'),
-      fullName: z.string().trim().min(2).max(120),
+      fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120),
       roleCode: z.enum(['INSTRUCTOR', 'COURSE_AUTHOR', 'ASSESSOR', 'ADMIN']),
     })
   ),
   async (req, res, next) => {
     try {
+      const normalizedEmail = (req.body.email as string).toLowerCase();
       const rawToken = crypto.randomBytes(32).toString('hex');
-      const invite = await prisma.staffInvitation.create({
-        data: {
-          email: req.body.email.toLowerCase(),
-          fullName: req.body.fullName,
-          roleCode: req.body.roleCode,
-          tokenHash: hashToken(rawToken),
-          invitedById: req.user!.id,
-          expiresAt: new Date(Date.now() + 72 * 60 * 60 * 1000),
+
+      const invite = await prisma.$transaction(async (tx) => {
+        // Invalidate any prior unused invitations for this email
+        await tx.staffInvitation.updateMany({
+          where: { email: normalizedEmail, acceptedAt: null, expiresAt: { gt: new Date() } },
+          data: { expiresAt: new Date(Date.now() - 1000) },
+        });
+
+        const created = await tx.staffInvitation.create({
+          data: {
+            email: normalizedEmail,
+            fullName: req.body.fullName,
+            roleCode: req.body.roleCode,
+            tokenHash: hashToken(rawToken),
+            invitedById: req.user!.id,
+            expiresAt: new Date(Date.now() + 72 * 60 * 60 * 1000),
+          },
+        });
+
+        await enqueueOutboxEvent({
+          eventType: 'EMAIL_SEND',
+          dedupKey: `staff-invite:${created.id}`,
+          payload: {
+            template: 'STAFF_INVITATION',
+            toEmail: created.email,
+            toName: created.fullName,
+            inviteToken: rawToken,
+          },
+          tx,
+        });
+
+        await recordAuditLog({
+          actorId: req.user!.id,
+          action: 'STAFF_INVITED',
+          entityType: 'StaffInvitation',
+          entityId: created.id,
+          details: { email: created.email, roleCode: created.roleCode },
+          tx,
+        });
+
+        return created;
+      });
+
+      sendSuccess(
+        res,
+        {
+          invitation: invite,
+          message: `Staff invitation queued for ${invite.email}.`,
         },
-      });
-      await enqueueOutboxEvent({
-        eventType: 'EMAIL_SEND',
-        dedupKey: `staff-invite:${invite.id}`,
-        payload: {
-          template: 'STAFF_INVITATION',
-          toEmail: invite.email,
-          toName: invite.fullName,
-          inviteToken: rawToken,
-        },
-      });
-      await recordAuditLog({
-        actorId: req.user!.id,
-        action: 'STAFF_INVITED',
-        entityType: 'StaffInvitation',
-        entityId: invite.id,
-        details: { email: invite.email, roleCode: invite.roleCode },
-      });
-      sendSuccess(res, { invitation: invite, message: 'Staff invitation created and queued.' }, 201);
+        201
+      );
     } catch (err) {
       next(err);
     }
   }
 );
 
-// Assign Staff to Course
+router.post(
+  '/staff/invitations/:invitationId/resend',
+  requireAuth,
+  requireRoles('ADMIN'),
+  async (req, res, next) => {
+    try {
+      const invitationId = String(req.params.invitationId);
+      const oldInvite = await prisma.staffInvitation.findUnique({ where: { id: invitationId } });
+      if (!oldInvite) throw Errors.notFound('Staff invitation');
+      if (oldInvite.acceptedAt) {
+        throw new AppError({
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          message: 'This invitation has already been accepted.',
+        });
+      }
+
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const newInvite = await prisma.$transaction(async (tx) => {
+        await tx.staffInvitation.update({
+          where: { id: invitationId },
+          data: { expiresAt: new Date(Date.now() - 1000) },
+        });
+        const created = await tx.staffInvitation.create({
+          data: {
+            email: oldInvite.email,
+            fullName: oldInvite.fullName,
+            roleCode: oldInvite.roleCode,
+            tokenHash: hashToken(rawToken),
+            invitedById: req.user!.id,
+            expiresAt: new Date(Date.now() + 72 * 60 * 60 * 1000),
+          },
+        });
+        await enqueueOutboxEvent({
+          eventType: 'EMAIL_SEND',
+          dedupKey: `staff-invite:${created.id}`,
+          payload: {
+            template: 'STAFF_INVITATION',
+            toEmail: created.email,
+            toName: created.fullName,
+            inviteToken: rawToken,
+          },
+          tx,
+        });
+        return created;
+      });
+
+      sendSuccess(res, {
+        invitation: newInvite,
+        message: `A new invitation has been queued for ${newInvite.email}.`,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Course Full Review Detail for Admin
+router.get('/admin/courses/:courseId/review-detail', requireAuth, requireRoles('ADMIN'), async (req, res, next) => {
+  try {
+    const courseId = String(req.params.courseId);
+    const course = await prisma.course.findUnique({
+      where: { id: courseId },
+      include: {
+        category: true,
+        author: { select: { id: true, fullName: true, email: true } },
+        staffAssignments: { include: { user: { select: { id: true, fullName: true, email: true } } } },
+        prerequisites: { include: { prerequisiteCourse: { select: { id: true, title: true } } } },
+        certificateRequirement: true,
+        topics: {
+          orderBy: { orderIndex: 'asc' },
+          include: {
+            lessons: {
+              where: { isDeleted: false },
+              orderBy: { orderIndex: 'asc' },
+              include: { resources: true },
+            },
+          },
+        },
+        assessments: {
+          include: {
+            versions: {
+              orderBy: { versionNumber: 'desc' },
+              take: 1,
+              include: { questions: { include: { options: true } } },
+            },
+          },
+        },
+        assignments: {
+          include: { rubric: { include: { criteria: { orderBy: { orderIndex: 'asc' } } } } },
+        },
+        changeHistory: {
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+          include: { actor: { select: { fullName: true } } },
+        },
+      },
+    });
+    if (!course) throw Errors.notFound('Course');
+    sendSuccess(res, { course });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Assign / Remove Staff on Course
 router.post(
   '/admin/courses/:courseId/assign-staff',
   requireAuth,
@@ -222,6 +523,22 @@ router.post(
   }
 );
 
+router.delete('/admin/courses/:courseId/staff/:assignmentId', requireAuth, requireRoles('ADMIN'), async (req, res, next) => {
+  try {
+    const assignmentId = String(req.params.assignmentId);
+    await prisma.courseStaffAssignment.delete({ where: { id: assignmentId } });
+    await recordAuditLog({
+      actorId: req.user!.id,
+      action: 'COURSE_STAFF_REMOVED',
+      entityType: 'CourseStaffAssignment',
+      entityId: assignmentId,
+    });
+    sendSuccess(res, { message: 'Staff assignment removed successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Course Review Workflow (Approve / Request Changes / Archive)
 router.post(
   '/admin/courses/:courseId/review',
@@ -238,6 +555,15 @@ router.post(
       const courseId = String(req.params.courseId);
       const course = await prisma.course.findUnique({ where: { id: courseId } });
       if (!course) throw Errors.notFound('Course');
+
+      if (req.body.decision === 'REQUEST_CHANGES' && (!req.body.reviewNotes || req.body.reviewNotes.length < 5)) {
+        throw new AppError({
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          message: 'Please provide clear feedback explaining what changes are required.',
+          fieldErrors: { reviewNotes: ['Feedback is required when requesting changes.'] },
+        });
+      }
 
       const targetStatus =
         req.body.decision === 'PUBLISH'
@@ -289,6 +615,89 @@ router.post(
     }
   }
 );
+
+// Academic Operations & Finance Admin Reports
+router.get('/admin/enrollments', requireAuth, requireRoles('ADMIN'), async (_req, res, next) => {
+  try {
+    const enrollments = await prisma.enrollment.findMany({
+      orderBy: { enrolledAt: 'desc' },
+      take: 100,
+      include: {
+        user: { select: { id: true, fullName: true, email: true } },
+        course: { select: { id: true, title: true } },
+      },
+    });
+    sendSuccess(res, { enrollments });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/admin/assessments', requireAuth, requireRoles('ADMIN'), async (_req, res, next) => {
+  try {
+    const assessments = await prisma.assessment.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        course: { select: { id: true, title: true } },
+        versions: {
+          orderBy: { versionNumber: 'desc' },
+          take: 1,
+          include: { _count: { select: { attempts: true, questions: true } } },
+        },
+      },
+    });
+    sendSuccess(res, { assessments });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/admin/assignments', requireAuth, requireRoles('ADMIN'), async (_req, res, next) => {
+  try {
+    const assignments = await prisma.assignment.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        course: { select: { id: true, title: true } },
+        _count: { select: { submissions: true } },
+      },
+    });
+    sendSuccess(res, { assignments });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/admin/certificates', requireAuth, requireRoles('ADMIN'), async (_req, res, next) => {
+  try {
+    const certificates = await prisma.certificate.findMany({
+      orderBy: { issuedAt: 'desc' },
+      include: {
+        user: { select: { fullName: true, email: true } },
+        course: { select: { title: true } },
+      },
+    });
+    sendSuccess(res, { certificates });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/admin/payments', requireAuth, requireRoles('ADMIN'), async (_req, res, next) => {
+  try {
+    const orders = await prisma.paymentOrder.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        user: { select: { fullName: true, email: true } },
+        course: { select: { title: true } },
+        payments: true,
+      },
+    });
+    sendSuccess(res, { orders });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // Integration Activity, Failed Jobs, and Audit Logs
 router.get('/admin/integrations', requireAuth, requireRoles('ADMIN'), async (_req, res, next) => {

@@ -1,11 +1,11 @@
 'use client';
 
 import React, { Suspense, useState } from 'react';
-import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { GraduationCap } from 'lucide-react';
 import { ApiClientError, apiFetch } from '@/lib/api';
+import { AuthSplitLayout } from '@/components/AuthSplitLayout';
+import { LoadingButton } from '@/components/ui/LoadingButton';
 
 function ResetPasswordInner() {
   const searchParams = useSearchParams();
@@ -44,51 +44,37 @@ function ResetPasswordInner() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <Link href="/" className="flex items-center gap-2.5 text-slate-900">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
-            <GraduationCap className="h-5 w-5" />
-          </span>
-          <span className="text-lg font-semibold">EduSphere</span>
-        </Link>
-        <h1 className="mt-6 text-2xl font-bold text-slate-900">Set a new password</h1>
+    <AuthSplitLayout title="Set a new password" subtitle="Choose a strong password for your EduSphere account.">
+      {error && (
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800">
+          {error}
+        </div>
+      )}
 
-        {error && (
-          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-800">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700">New password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Confirm new password</label>
-            <input
-              type="password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
-            {submitting ? 'Updating...' : 'Update Password'}
-          </button>
-        </form>
-      </div>
-    </div>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="block text-sm font-semibold text-zinc-900">New password</label>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#0D9488] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold text-zinc-900">Confirm new password</label>
+          <input
+            type="password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#0D9488] focus:outline-none"
+          />
+        </div>
+        <LoadingButton type="submit" loading={submitting} loadingText="Updating..." className="w-full">
+          Update Password
+        </LoadingButton>
+      </form>
+    </AuthSplitLayout>
   );
 }
 

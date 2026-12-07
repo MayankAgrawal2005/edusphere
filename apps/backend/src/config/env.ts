@@ -33,7 +33,7 @@ const envSchema = z.object({
   BREVO_API_KEY: z.string().optional().default(''),
   BREVO_SENDER_EMAIL: z.string().default('noreply@edusphere.test'),
   BREVO_SENDER_NAME: z.string().default('EduSphere'),
-  EMAIL_MODE: z.enum(['sandbox', 'live']).default('sandbox'),
+  EMAIL_MODE: z.enum(['sandbox', 'test', 'live']).default('sandbox'),
   EMAIL_TEST_RECIPIENT: z.string().optional().default(''),
 
   RAZORPAY_KEY_ID: z.string().optional().default(''),

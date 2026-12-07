@@ -34,6 +34,10 @@ const datasourceUrl = buildDatasourceUrl();
 
 export const prisma = new PrismaClient({
   ...(datasourceUrl ? { datasources: { db: { url: datasourceUrl } } } : {}),
+  transactionOptions: {
+    maxWait: 15000,
+    timeout: 20000,
+  },
   log: env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
 });
 

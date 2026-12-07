@@ -148,7 +148,7 @@ router.post('/certificates/claim/:enrollmentId', requireAuth, async (req, res, n
   }
 });
 
-// Download Professional PDF Certificate with QR Code
+// Download Premium Landscape A4 PDF Certificate with QR Code
 router.get('/certificates/:certificateId/download', requireAuth, async (req, res, next) => {
   try {
     const certificateId = String(req.params.certificateId);
@@ -156,7 +156,13 @@ router.get('/certificates/:certificateId/download', requireAuth, async (req, res
       where: { id: certificateId },
       include: {
         user: { select: { fullName: true } },
-        course: { select: { title: true } },
+        course: {
+          select: {
+            title: true,
+            durationMinutes: true,
+            author: { select: { fullName: true } },
+          },
+        },
       },
     });
     if (!cert) throw Errors.notFound('Certificate');
@@ -171,33 +177,116 @@ router.get('/certificates/:certificateId/download', requireAuth, async (req, res
       });
     }
 
-    const verifyUrl = `${env.FRONTEND_URL}/verify/${cert.certificateNumber}`;
-    const qrDataUrl = await QRCode.toDataURL(verifyUrl, { width: 120, margin: 1 });
+    const baseUrl = (env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const verifyUrl = `${baseUrl}/verify/${cert.certificateNumber}`;
+    const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+      width: 140,
+      margin: 1,
+      color: { dark: '#18181B', light: '#FFFFFF' },
+    });
     const qrBuffer = Buffer.from(qrDataUrl.split(',')[1], 'base64');
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${cert.certificateNumber}.pdf"`);
 
-    const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 48 });
+    const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36 });
     doc.pipe(res);
 
-    doc.rect(24, 24, doc.page.width - 48, doc.page.height - 48).lineWidth(2).stroke('#4F46E5');
-    doc.fontSize(14).fillColor('#4F46E5').text('EDUSPHERE LEARNING PLATFORM', { align: 'center' });
-    doc.moveDown(0.8);
-    doc.fontSize(32).fillColor('#0F172A').text('Certificate of Completion', { align: 'center' });
-    doc.moveDown(1);
-    doc.fontSize(14).fillColor('#475569').text('This certifies that', { align: 'center' });
-    doc.moveDown(0.4);
-    doc.fontSize(26).fillColor('#0F172A').text(cert.user.fullName, { align: 'center' });
-    doc.moveDown(0.6);
-    doc.fontSize(14).fillColor('#475569').text('has successfully completed the course', { align: 'center' });
-    doc.moveDown(0.4);
-    doc.fontSize(20).fillColor('#4F46E5').text(cert.course.title, { align: 'center' });
-    doc.moveDown(1.5);
-    doc.fontSize(11).fillColor('#64748B').text(`Certificate Number: ${cert.certificateNumber}`, 60, 440);
-    doc.text(`Issued On: ${cert.issuedAt.toISOString().slice(0, 10)} (UTC)`, 60, 458);
-    doc.text(`Verify at: ${verifyUrl}`, 60, 476);
-    doc.image(qrBuffer, doc.page.width - 170, 405, { width: 100 });
+    const w = doc.page.width;
+    const h = doc.page.height;
+
+    // Ivory background
+    doc.rect(0, 0, w, h).fill('#FFFDF9');
+
+    // Outer Charcoal & Inner Gold double border
+    doc.rect(20, 20, w - 40, h - 40).lineWidth(2.5).stroke('#18181B');
+    doc.rect(28, 28, w - 56, h - 56).lineWidth(1).stroke('#B45309');
+
+    // Ornamental corner accents in Teal
+    const cLen = 22;
+    doc.lineWidth(3).strokeColor('#0D9488');
+    // Top-left
+    doc.moveTo(20, 20 + cLen).lineTo(20, 20).lineTo(20 + cLen, 20).stroke();
+    // Top-right
+    doc.moveTo(w - 20 - cLen, 20).lineTo(w - 20, 20).lineTo(w - 20, 20 + cLen).stroke();
+    // Bottom-left
+    doc.moveTo(20, h - 20 - cLen).lineTo(20, h - 20).lineTo(20 + cLen, h - 20).stroke();
+    // Bottom-right
+    doc.moveTo(w - 20 - cLen, h - 20).lineTo(w - 20, h - 20).lineTo(w - 20, h - 20 - cLen).stroke();
+
+    // Subtle watermark
+    doc.save();
+    doc.opacity(0.05);
+    doc.fontSize(72).fillColor('#0D9488').text('EDUSPHERE', 0, h / 2 - 40, { align: 'center', width: w });
+    doc.restore();
+
+    // Header badge
+    doc.fontSize(12).fillColor('#0D9488').text('EDUSPHERE LEARNING PLATFORM', 0, 56, {
+      align: 'center',
+      width: w,
+      characterSpacing: 3,
+    });
+
+    // Achievement emblem line
+    doc.moveTo(w / 2 - 60, 80).lineTo(w / 2 + 60, 80).lineWidth(1.5).stroke('#B45309');
+
+    doc.fontSize(34).fillColor('#18181B').text('Certificate of Completion', 0, 96, {
+      align: 'center',
+      width: w,
+    });
+
+    doc.fontSize(13).fillColor('#64748B').text('THIS IS PROUDLY PRESENTED TO', 0, 152, {
+      align: 'center',
+      width: w,
+      characterSpacing: 1.5,
+    });
+
+    // Learner Name (handles long names cleanly)
+    doc.fontSize(30).fillColor('#0D9488').text(cert.user.fullName, 70, 182, {
+      align: 'center',
+      width: w - 140,
+    });
+
+    doc.fontSize(13).fillColor('#475569').text(
+      'for successfully fulfilling all curriculum, assessment, and assignment requirements of',
+      70,
+      234,
+      { align: 'center', width: w - 140 }
+    );
+
+    // Course Title
+    doc.fontSize(22).fillColor('#18181B').text(cert.course.title, 70, 266, {
+      align: 'center',
+      width: w - 140,
+    });
+
+    const durationHours = Math.max(1, Math.round((cert.course.durationMinutes || 60) / 60));
+    doc.fontSize(11).fillColor('#64748B').text(
+      `Estimated Duration: ${durationHours} hour(s)  |  Authored by ${cert.course.author?.fullName ?? 'EduSphere Faculty'}`,
+      70,
+      308,
+      { align: 'center', width: w - 140 }
+    );
+
+    const issuedIST = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(cert.issuedAt);
+
+    // Footer Left: Authorization & Date
+    doc.moveTo(64, 442).lineTo(250, 442).lineWidth(1).stroke('#CBD5E1');
+    doc.fontSize(11).fillColor('#18181B').text('EduSphere Academic Governance', 64, 450);
+    doc.fontSize(10).fillColor('#64748B').text(`Issued on ${issuedIST} (IST)`, 64, 466);
+
+    // Footer Center: Certificate ID & Verify URL
+    doc.fontSize(10).fillColor('#18181B').text(`Certificate No: ${cert.certificateNumber}`, 280, 450);
+    doc.fontSize(9).fillColor('#0D9488').text(`Verify: ${verifyUrl}`, 280, 466, { width: 340 });
+
+    // Footer Right: QR Code
+    doc.rect(w - 168, 396, 108, 108).fill('#FFFFFF').stroke('#E2E8F0');
+    doc.image(qrBuffer, w - 162, 402, { width: 96, height: 96 });
 
     doc.end();
   } catch (err) {

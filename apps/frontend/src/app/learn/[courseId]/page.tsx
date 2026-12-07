@@ -5,8 +5,25 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, CheckCircle2, FileText, GraduationCap, Lock, PlayCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Download,
+  FileText,
+  GraduationCap,
+  Lock,
+  PlayCircle,
+} from 'lucide-react';
 import { ApiClientError, apiFetch } from '@/lib/api';
+import { MarkdownContent } from '@/components/ui/MarkdownContent';
+import { LoadingButton } from '@/components/ui/LoadingButton';
+import { ProgressBar } from '@/components/ui/ProgressBar';
+import { SkeletonLesson } from '@/components/ui/Skeleton';
+import { LockedLessonIllustration } from '@/components/illustrations';
 
 interface PlayerCourseData {
   enrollment: {
@@ -39,9 +56,11 @@ interface LessonDetailData {
     id: string;
     title: string;
     type: string;
+    durationSeconds: number;
     contentMarkdown?: string | null;
     videoProvider?: string | null;
     videoUrl?: string | null;
+    resources: Array<{ id: string; title: string; fileAssetId?: string | null; externalUrl?: string | null }>;
   };
 }
 
@@ -64,6 +83,7 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ courseI
   const router = useRouter();
   const queryClient = useQueryClient();
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [openTopics, setOpenTopics] = useState<Record<string, boolean>>({});
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['course-player', courseId],
@@ -128,16 +148,20 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ courseI
   });
 
   if (isLoading) {
-    return <div className="p-10 text-center text-sm text-slate-500">Loading course player...</div>;
+    return (
+      <div className="mx-auto max-w-5xl p-8">
+        <SkeletonLesson />
+      </div>
+    );
   }
 
   if (error || !data) {
     return (
       <div className="mx-auto max-w-xl p-10 text-center">
-        <p className="text-sm font-medium text-red-700">
+        <p className="text-sm font-medium text-rose-700">
           {error instanceof Error ? error.message : 'Unable to load course player.'}
         </p>
-        <Link href="/learner" className="mt-4 inline-block text-sm text-indigo-600 hover:underline">
+        <Link href="/learner/courses" className="mt-4 inline-block text-sm font-semibold text-[#0D9488] hover:underline">
           Back to My Learning
         </Link>
       </div>
@@ -150,71 +174,87 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ courseI
       ? getYouTubeEmbedUrl(lessonData.lesson.videoUrl)
       : null;
 
+  const firstIncompleteLesson = flatLessons.find((l) => !completedSet.has(l.id));
+
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 lg:flex-row">
-      {/* Curriculum Sidebar */}
-      <aside className="w-full border-b border-slate-200 bg-white lg:w-80 lg:border-r lg:border-b-0">
-        <div className="border-b border-slate-200 p-4">
-          <Link href="/learner" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-indigo-600">
+    <div className="flex min-h-screen flex-col bg-[#F8FAFC] lg:flex-row">
+      {/* Left Curriculum Sidebar */}
+      <aside className="w-full border-b border-slate-200 bg-white lg:w-80 lg:border-r lg:border-b-0 lg:sticky lg:top-0 lg:h-screen lg:flex lg:flex-col">
+        <div className="border-b border-slate-200 p-5">
+          <Link href="/learner/courses" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D9488] hover:underline">
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to My Learning
           </Link>
-          <h1 className="mt-2 text-base font-bold text-slate-900">{data.course.title}</h1>
-          <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
-            <span>Progress</span>
-            <span className="font-semibold text-indigo-600">{data.enrollment.progressPercentage}%</span>
-          </div>
-          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full rounded-full bg-indigo-600"
-              style={{ width: `${Number(data.enrollment.progressPercentage)}%` }}
-            />
+          <h1 className="mt-2.5 text-base font-bold text-zinc-900">{data.course.title}</h1>
+          <p className="mt-1 text-xs text-slate-500">
+            {completedSet.size} of {flatLessons.length} lessons completed
+          </p>
+          <div className="mt-2.5">
+            <ProgressBar value={Number(data.enrollment.progressPercentage)} showLabel />
           </div>
         </div>
 
-        <div className="max-h-[calc(100vh-140px)] overflow-y-auto p-3 space-y-4">
-          {data.course.topics.map((topic) => (
-            <div key={topic.id}>
-              <p className="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                {topic.title}
-              </p>
-              <div className="mt-1.5 space-y-1">
-                {topic.lessons.map((lesson) => {
-                  const isDone = completedSet.has(lesson.id);
-                  const isActive = lesson.id === activeLessonId;
-                  return (
-                    <button
-                      key={lesson.id}
-                      type="button"
-                      onClick={() => setActiveLessonId(lesson.id)}
-                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                        isActive
-                          ? 'bg-indigo-50 font-medium text-indigo-700'
-                          : 'text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 truncate">
-                        {isDone ? (
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                        ) : lesson.type === 'VIDEO' ? (
-                          <PlayCircle className="h-4 w-4 shrink-0 text-slate-400" />
-                        ) : (
-                          <FileText className="h-4 w-4 shrink-0 text-slate-400" />
-                        )}
-                        <span className="truncate">{lesson.title}</span>
-                      </span>
-                    </button>
-                  );
-                })}
+        <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          {data.course.topics.map((topic, tIdx) => {
+            const isOpen = openTopics[topic.id] ?? true;
+            return (
+              <div key={topic.id} className="rounded-xl border border-slate-200/80 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setOpenTopics((m) => ({ ...m, [topic.id]: !isOpen }))}
+                  className="flex w-full items-center justify-between bg-slate-50 px-3 py-2.5 text-left text-xs font-bold text-zinc-900"
+                >
+                  <span className="truncate">{tIdx + 1}. {topic.title}</span>
+                  {isOpen ? <ChevronUp className="h-3.5 w-3.5 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 shrink-0" />}
+                </button>
+                {isOpen && (
+                  <div className="divide-y divide-slate-100 bg-white">
+                    {topic.lessons.map((lesson) => {
+                      const idx = flatLessons.findIndex((fl) => fl.id === lesson.id);
+                      const prevDone = idx === 0 || completedSet.has(flatLessons[idx - 1].id);
+                      const isLocked = lesson.isSequential && !prevDone && !completedSet.has(lesson.id);
+                      const isDone = completedSet.has(lesson.id);
+                      const isActive = lesson.id === activeLessonId;
+                      return (
+                        <button
+                          key={lesson.id}
+                          type="button"
+                          onClick={() => setActiveLessonId(lesson.id)}
+                          className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs transition-colors ${
+                            isActive
+                              ? 'bg-[#0D9488] font-semibold text-white'
+                              : isLocked
+                                ? 'text-slate-400 hover:bg-slate-50'
+                                : 'text-slate-700 hover:bg-[#F0FDFA]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            {isDone ? (
+                              <CheckCircle2 className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-emerald-600'}`} />
+                            ) : isLocked ? (
+                              <Lock className="h-3.5 w-3.5 shrink-0" />
+                            ) : lesson.type === 'VIDEO' ? (
+                              <PlayCircle className="h-4 w-4 shrink-0" />
+                            ) : (
+                              <FileText className="h-4 w-4 shrink-0" />
+                            )}
+                            <span className="truncate">{lesson.title}</span>
+                          </span>
+                          <span className={`shrink-0 text-[10px] ${isActive ? 'text-teal-100' : 'text-slate-400'}`}>
+                            {Math.ceil(lesson.durationSeconds / 60)}m
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
 
           {data.course.assessments.length > 0 && (
             <div className="border-t border-slate-200 pt-3">
-              <p className="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Assessments
-              </p>
+              <p className="px-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Assessments</p>
               <div className="mt-1.5 space-y-1">
                 {data.course.assessments.map((a) => (
                   <button
@@ -222,10 +262,10 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ courseI
                     type="button"
                     disabled={startAssessment.isPending}
                     onClick={() => startAssessment.mutate(a.id)}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-[#0D9488] hover:bg-[#F0FDFA]"
                   >
                     <GraduationCap className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{a.title}</span>
+                    <span className="truncate">{startAssessment.isPending ? 'Preparing Assessment...' : a.title}</span>
                   </button>
                 ))}
               </div>
@@ -234,14 +274,12 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ courseI
 
           {data.course.assignments.length > 0 && (
             <div className="border-t border-slate-200 pt-3">
-              <p className="px-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Assignments
-              </p>
+              <p className="px-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Assignments</p>
               <Link
                 href="/learner/assignments"
-                className="mt-1.5 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                className="mt-1.5 flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold text-zinc-900 hover:bg-[#F0FDFA]"
               >
-                <FileText className="h-4 w-4 shrink-0 text-indigo-600" />
+                <FileText className="h-4 w-4 shrink-0 text-[#0D9488]" />
                 <span>View & Submit Assignments</span>
               </Link>
             </div>
@@ -250,26 +288,49 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ courseI
       </aside>
 
       {/* Main Lesson Content */}
-      <main className="flex-1 p-6 lg:p-10">
+      <main className="flex-1 p-5 sm:p-8 lg:p-10">
         {lessonLoading ? (
-          <div className="h-80 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+          <div className="mx-auto max-w-3xl">
+            <SkeletonLesson />
+          </div>
         ) : lessonError ? (
-          <div className="mx-auto max-w-xl rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center">
-            <Lock className="mx-auto h-10 w-10 text-amber-600" />
-            <h2 className="mt-3 text-lg font-semibold text-slate-900">Lesson Locked</h2>
-            <p className="mt-1 text-sm text-slate-700">
+          <div className="mx-auto max-w-xl rounded-3xl border border-amber-200 bg-white p-8 text-center shadow-sm">
+            <LockedLessonIllustration />
+            <h2 className="mt-4 text-xl font-bold text-zinc-900">Lesson Locked</h2>
+            <p className="mt-2 text-sm text-slate-600">
               {lessonError instanceof Error
                 ? lessonError.message
                 : 'Complete the previous required lesson to unlock this lesson.'}
             </p>
+            {firstIncompleteLesson && (
+              <button
+                type="button"
+                onClick={() => setActiveLessonId(firstIncompleteLesson.id)}
+                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#0D9488] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0F766E]"
+              >
+                Continue Required Lesson: {firstIncompleteLesson.title}
+              </button>
+            )}
           </div>
         ) : lessonData ? (
-          <div className="mx-auto max-w-4xl space-y-6">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-              <h2 className="text-2xl font-bold text-slate-900">{lessonData.lesson.title}</h2>
+          <div className="mx-auto max-w-3xl space-y-6">
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <span className="rounded-full bg-[#F0FDFA] px-3 py-1 font-semibold text-[#0D9488]">
+                  Lesson {activeIndex + 1} of {flatLessons.length}
+                </span>
+                <span className="flex items-center gap-1 font-medium">
+                  <Clock className="h-3.5 w-3.5" />
+                  {Math.ceil(lessonData.lesson.durationSeconds / 60)} min read/watch
+                </span>
+              </div>
+
+              <h2 className="mt-4 text-2xl font-extrabold tracking-tight text-zinc-900 sm:text-3xl">
+                {lessonData.lesson.title}
+              </h2>
 
               {embedUrl && (
-                <div className="mt-6 aspect-video w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
+                <div className="mt-6 aspect-video w-full overflow-hidden rounded-2xl border border-slate-200 bg-zinc-900 shadow-sm">
                   <iframe
                     src={embedUrl}
                     title={lessonData.lesson.title}
@@ -280,40 +341,76 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ courseI
               )}
 
               {lessonData.lesson.contentMarkdown && (
-                <div className="mt-6 whitespace-pre-wrap rounded-xl bg-slate-50 p-5 text-sm leading-relaxed text-slate-800">
-                  {lessonData.lesson.contentMarkdown}
+                <div className="mt-6 border-t border-slate-100 pt-6">
+                  <MarkdownContent content={lessonData.lesson.contentMarkdown} />
                 </div>
               )}
 
-              <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
+              {lessonData.lesson.resources?.length > 0 && (
+                <div className="mt-6 rounded-2xl border border-teal-100 bg-[#F0FDFA] p-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
+                    Downloadable Resources
+                  </p>
+                  <div className="mt-2 space-y-2">
+                    {lessonData.lesson.resources.map((r) => (
+                      <a
+                        key={r.id}
+                        href={r.externalUrl || `/api/v1/uploads/${r.fileAssetId}/signed-url`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-zinc-900 border border-teal-200/60 hover:border-[#0D9488]"
+                      >
+                        <span>{r.title}</span>
+                        <Download className="h-3.5 w-3.5 text-[#0D9488]" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6">
                 <div className="flex gap-2">
                   <button
                     type="button"
                     disabled={activeIndex <= 0}
                     onClick={() => setActiveLessonId(flatLessons[activeIndex - 1].id)}
-                    className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-900 hover:bg-slate-50 disabled:opacity-40"
                   >
-                    Previous
+                    ← Previous
                   </button>
                   <button
                     type="button"
                     disabled={activeIndex >= flatLessons.length - 1}
                     onClick={() => setActiveLessonId(flatLessons[activeIndex + 1].id)}
-                    className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-zinc-900 hover:bg-slate-50 disabled:opacity-40"
                   >
-                    Next
+                    Next →
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={markComplete.isPending || completedSet.has(lessonData.lesson.id)}
-                  onClick={() => markComplete.mutate(lessonData.lesson.id)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  {completedSet.has(lessonData.lesson.id) ? 'Completed' : 'Mark as Complete'}
-                </button>
+                <div className="flex items-center gap-2">
+                  <LoadingButton
+                    type="button"
+                    loading={markComplete.isPending}
+                    loadingText="Marking as Complete..."
+                    disabled={completedSet.has(lessonData.lesson.id)}
+                    onClick={() => markComplete.mutate(lessonData.lesson.id)}
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    {completedSet.has(lessonData.lesson.id) ? 'Completed' : 'Mark as Complete'}
+                  </LoadingButton>
+
+                  {completedSet.has(lessonData.lesson.id) && activeIndex < flatLessons.length - 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveLessonId(flatLessons[activeIndex + 1].id)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800"
+                    >
+                      Continue to Next Lesson
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

@@ -5,8 +5,12 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { formatDateTimeIST } from '@edusphere/shared';
 import { apiFetch } from '@/lib/api';
-import { PortalLayout } from '@/components/PortalLayout';
-import { learnerNav } from '@/components/learner-nav';
+import { PortalShell } from '@/components/ui/PortalShell';
+import { learnerSections } from '@/components/nav-config';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { SkeletonTable } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 export default function LearnerAttemptsPage() {
   const { data, isLoading } = useQuery({
@@ -27,53 +31,56 @@ export default function LearnerAttemptsPage() {
   });
 
   return (
-    <PortalLayout
+    <PortalShell
       portalTitle="Learner Portal"
-      navItems={learnerNav}
+      sections={learnerSections}
       breadcrumbs={[{ label: 'Learner', href: '/learner' }, { label: 'Assessments' }]}
     >
-      <h1 className="text-2xl font-bold text-slate-900">My Assessment Attempts</h1>
-      <div className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
-        {isLoading ? (
-          <div className="p-8 text-center text-sm text-slate-500">Loading attempts...</div>
-        ) : (data?.attempts ?? []).length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">No assessment attempts recorded yet.</div>
-        ) : (
+      <PageHeader title="Assessments & Attempts" description="Review your assessment attempts, scores, and pass status." />
+      {isLoading ? (
+        <SkeletonTable rows={4} cols={6} />
+      ) : (data?.attempts ?? []).length === 0 ? (
+        <EmptyState
+          title="No assessment attempts recorded yet"
+          description="Open an enrolled course in My Learning to start its assessments."
+        />
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-500">
               <tr>
-                <th className="px-4 py-3">Assessment</th>
-                <th className="px-4 py-3">Course</th>
-                <th className="px-4 py-3">Attempt</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Score</th>
-                <th className="px-4 py-3">Date</th>
+                <th className="px-5 py-3.5">Assessment</th>
+                <th className="px-5 py-3.5">Course</th>
+                <th className="px-5 py-3.5">Attempt</th>
+                <th className="px-5 py-3.5">Status</th>
+                <th className="px-5 py-3.5">Score</th>
+                <th className="px-5 py-3.5">Date</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {data!.attempts.map((a) => (
                 <tr key={a.id}>
-                  <td className="px-4 py-3 font-medium text-slate-900">
+                  <td className="px-5 py-3.5 font-semibold">
                     <Link
                       href={`/assessments/${a.assessmentVersion.assessment.id}/attempt/${a.id}`}
-                      className="text-indigo-600 hover:underline"
+                      className="text-[#0D9488] hover:underline"
                     >
                       {a.assessmentVersion.assessment.title}
                     </Link>
                   </td>
-                  <td className="px-4 py-3 text-slate-600">{a.assessmentVersion.assessment.course.title}</td>
-                  <td className="px-4 py-3">#{a.attemptNumber}</td>
-                  <td className="px-4 py-3">{a.status}</td>
-                  <td className="px-4 py-3">
+                  <td className="px-5 py-3.5 text-slate-600">{a.assessmentVersion.assessment.course.title}</td>
+                  <td className="px-5 py-3.5">#{a.attemptNumber}</td>
+                  <td className="px-5 py-3.5"><StatusBadge status={a.status} /></td>
+                  <td className="px-5 py-3.5 font-medium">
                     {a.result ? `${a.result.earnedMarks}/${a.result.totalMarks} (${a.result.percentage}%)` : '—'}
                   </td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{formatDateTimeIST(a.startedAt)}</td>
+                  <td className="px-5 py-3.5 text-xs text-slate-500">{formatDateTimeIST(a.startedAt)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
-      </div>
-    </PortalLayout>
+        </div>
+      )}
+    </PortalShell>
   );
 }

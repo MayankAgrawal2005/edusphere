@@ -9,30 +9,19 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
-  Clock,
   Compass,
   FileCheck2,
+  QrCode,
   Search,
+  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { formatPaiseToINR } from '@edusphere/shared';
 import { apiFetch } from '@/lib/api';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
-
-interface CourseSummary {
-  id: string;
-  title: string;
-  slug: string;
-  shortDescription: string;
-  thumbnailUrl?: string | null;
-  difficulty: string;
-  durationMinutes: number;
-  isFree: boolean;
-  pricePaise: number;
-  category: { id: string; name: string; slug: string };
-  author: { id: string; fullName: string };
-}
+import { HeroLearningIllustration } from '@/components/illustrations';
+import { CourseCard, CourseCardData } from '@/components/ui/CourseCard';
+import { SkeletonCard } from '@/components/ui/Skeleton';
 
 interface CategorySummary {
   id: string;
@@ -48,12 +37,14 @@ export default function HomePage() {
 
   const { data: coursesData, isLoading: coursesLoading } = useQuery({
     queryKey: ['public-featured-courses'],
-    queryFn: () => apiFetch<{ courses: CourseSummary[] }>('/courses?limit=6'),
+    queryFn: () => apiFetch<{ courses: CourseCardData[] }>('/courses?limit=6'),
+    staleTime: 60_000,
   });
 
   const { data: categoriesData } = useQuery({
     queryKey: ['public-categories'],
     queryFn: () => apiFetch<{ categories: CategorySummary[] }>('/categories'),
+    staleTime: 120_000,
   });
 
   const handleSearch = (e: React.FormEvent) => {
@@ -63,99 +54,82 @@ export default function HomePage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-white">
       <Navbar />
 
       <main className="flex-1">
-        {/* Hero Section */}
-        <section className="border-b border-slate-200 bg-white">
+        {/* Hero Section with Pastel Mint + Lavender Tint */}
+        <section className="relative overflow-hidden border-b border-slate-200 bg-gradient-to-br from-[#F0FDFA] via-white to-[#F5F3FF]">
           <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
             <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
               <div className="lg:col-span-7">
-                <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
+                <div className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-white/90 px-3.5 py-1 text-xs font-semibold text-[#0D9488] shadow-xs">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Structured Learning & Verified Assessments
+                  Structured Learning & Verified Mastery
                 </div>
-                <h1 className="mt-5 text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
-                  Master practical skills with clarity and structure.
+                <h1 className="mt-5 text-4xl font-extrabold tracking-tight text-zinc-900 sm:text-5xl lg:text-[56px] lg:leading-[1.08]">
+                  Learn with structure. Prove skills with{' '}
+                  <span className="text-[#0D9488]">verified mastery.</span>
                 </h1>
-                <p className="mt-4 max-w-2xl text-lg text-slate-600">
-                  EduSphere brings together curated video and text lessons, timed assessments,
-                  rubric-evaluated assignments, and verifiable completion certificates in one focused
-                  workspace.
+                <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
+                  EduSphere combines guided video and text lessons, timed assessments, rubric-evaluated
+                  assignments, and QR-verifiable certificates in a calm, distraction-free workspace.
                 </p>
 
-                <form onSubmit={handleSearch} className="mt-8 flex max-w-xl flex-col gap-3 sm:flex-row">
+                <form onSubmit={handleSearch} className="mt-7 flex max-w-xl flex-col gap-3 sm:flex-row">
                   <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute top-3.5 left-3.5 h-5 w-5 text-slate-400" />
+                    <Search className="pointer-events-none absolute top-3.5 left-4 h-4 w-4 text-slate-400" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search courses (e.g., Python, SQL, Web)..."
-                      className="w-full rounded-xl border border-slate-300 bg-white py-3 pr-4 pl-11 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-300 bg-white py-3 pr-4 pl-10 text-sm text-zinc-900 shadow-xs placeholder:text-slate-400 focus:border-[#0D9488] focus:ring-2 focus:ring-teal-500/20 focus:outline-none"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#0F766E] transition-colors"
                   >
-                    Search Courses
+                    Explore Courses
                     <ArrowRight className="h-4 w-4" />
                   </button>
                 </form>
 
-                <div className="mt-6 flex flex-wrap items-center gap-6 text-sm text-slate-600">
-                  <span className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-indigo-600" />
-                    Self-paced & sequential modules
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-indigo-600" />
-                    Rubric-based project feedback
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-indigo-600" />
-                    QR-verified certificates
-                  </span>
+                <div className="mt-5 flex flex-wrap items-center gap-3">
+                  <Link
+                    href="/register"
+                    className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-zinc-900 hover:bg-slate-50 transition-colors"
+                  >
+                    Start Learning Free
+                  </Link>
+                  <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-600 pl-1">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4 text-[#0D9488]" />
+                      Sequential unlocking
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4 text-[#0D9488]" />
+                      Rubric grading
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4 text-[#0D9488]" />
+                      QR certificates
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              <div className="lg:col-span-5">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 shadow-sm">
-                  <div className="space-y-4">
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                          <BookOpen className="h-5 w-5" />
-                        </span>
-                        <div>
-                          <p className="text-sm font-semibold text-slate-900">Guided Curriculum</p>
-                          <p className="text-xs text-slate-500">Topics, video lessons, and downloadable resources</p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                          <FileCheck2 className="h-5 w-5" />
-                        </span>
-                        <div>
-                          <p className="text-sm font-semibold text-slate-900">Assessments & Rubrics</p>
-                          <p className="text-xs text-slate-500">Timed quizzes and transparent criterion feedback</p>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                          <Award className="h-5 w-5" />
-                        </span>
-                        <div>
-                          <p className="text-sm font-semibold text-slate-900">Verified Credentials</p>
-                          <p className="text-xs text-slate-500">Instant PDF certificates with public QR verification</p>
-                        </div>
-                      </div>
+              <div className="relative lg:col-span-5">
+                <div className="relative rounded-3xl border border-teal-100 bg-white/75 p-4 shadow-lg backdrop-blur-sm">
+                  <HeroLearningIllustration />
+                  <div className="animate-float-slow absolute -bottom-4 -left-3 hidden rounded-2xl border border-teal-200 bg-white px-4 py-3 shadow-md sm:flex items-center gap-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0D9488]">
+                      <Award className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-bold text-zinc-900">QR-Verified Certificate</p>
+                      <p className="text-[11px] text-slate-500">Issued upon completion</p>
                     </div>
                   </div>
                 </div>
@@ -165,111 +139,130 @@ export default function HomePage() {
         </section>
 
         {/* Popular Categories */}
-        <section id="categories" className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <section id="categories" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
           <div className="flex items-end justify-between">
             <div>
-              <h2 className="text-2xl font-bold text-slate-900">Popular Categories</h2>
-              <p className="mt-1 text-sm text-slate-600">Browse courses organized by discipline.</p>
+              <h2 className="text-2xl font-bold tracking-tight text-zinc-900">Popular Categories</h2>
+              <p className="mt-1 text-sm text-slate-600">Explore structured tracks across core disciplines.</p>
             </div>
-            <Link href="/courses" className="text-sm font-medium text-indigo-600 hover:underline">
-              View all courses
+            <Link href="/courses" className="text-sm font-semibold text-[#0D9488] hover:underline">
+              View all courses →
             </Link>
           </div>
 
-          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {(categoriesData?.categories ?? []).map((cat) => (
-              <Link
-                key={cat.id}
-                href={`/courses?category=${encodeURIComponent(cat.slug)}`}
-                className="group rounded-xl border border-slate-200 bg-white p-5 transition-all hover:border-indigo-300 hover:shadow-sm"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                    <Compass className="h-5 w-5" />
-                  </span>
-                  <span className="text-xs font-medium text-slate-500">
-                    {cat._count?.courses ?? 0} courses
-                  </span>
-                </div>
-                <h3 className="mt-4 text-base font-semibold text-slate-900 group-hover:text-indigo-600">
-                  {cat.name}
-                </h3>
-                {cat.description && (
-                  <p className="mt-1 line-clamp-2 text-xs text-slate-600">{cat.description}</p>
-                )}
-              </Link>
-            ))}
+          <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {(categoriesData?.categories ?? []).map((cat, idx) => {
+              const pastels = [
+                'bg-[#F0FDFA] border-teal-200/70',
+                'bg-[#FFF7ED] border-orange-200/70',
+                'bg-[#F5F3FF] border-violet-200/70',
+                'bg-[#FFFBEB] border-amber-200/70',
+              ];
+              return (
+                <Link
+                  key={cat.id}
+                  href={`/courses?category=${encodeURIComponent(cat.slug)}`}
+                  className={`group rounded-2xl border p-5 transition-all hover:-translate-y-0.5 hover:shadow-md ${pastels[idx % pastels.length]}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#0D9488] shadow-xs">
+                      <Compass className="h-5 w-5" />
+                    </span>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                      {cat._count?.courses ?? 0} courses
+                    </span>
+                  </div>
+                  <h3 className="mt-4 text-base font-bold text-zinc-900 group-hover:text-[#0D9488]">
+                    {cat.name}
+                  </h3>
+                  {cat.description && (
+                    <p className="mt-1 line-clamp-2 text-xs text-slate-600">{cat.description}</p>
+                  )}
+                </Link>
+              );
+            })}
           </div>
         </section>
 
         {/* Featured Courses */}
-        <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-          <div className="flex items-end justify-between">
-            <div>
-              <h2 className="text-2xl font-bold text-slate-900">Featured Courses</h2>
-              <p className="mt-1 text-sm text-slate-600">Start learning with structured, hands-on programs.</p>
+        <section className="border-t border-slate-200 bg-[#F8FAFC] py-16">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="flex items-end justify-between">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight text-zinc-900">Featured Courses</h2>
+                <p className="mt-1 text-sm text-slate-600">Published programs ready for enrollment.</p>
+              </div>
+              <Link href="/courses" className="text-sm font-semibold text-[#0D9488] hover:underline">
+                Browse catalog →
+              </Link>
             </div>
-            <Link href="/courses" className="text-sm font-medium text-indigo-600 hover:underline">
-              Explore catalog →
-            </Link>
-          </div>
 
-          {coursesLoading ? (
-            <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white p-5" />
-              ))}
-            </div>
-          ) : (
-            <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {(coursesData?.courses ?? []).map((course) => (
-                <Link
-                  key={course.id}
-                  href={`/courses/${course.slug}`}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-all hover:border-indigo-300 hover:shadow-sm"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-                        {course.category.name}
-                      </span>
-                      <span className="text-xs font-medium text-slate-500">{course.difficulty}</span>
-                    </div>
-                    <h3 className="mt-4 text-lg font-semibold text-slate-900">{course.title}</h3>
-                    <p className="mt-2 line-clamp-2 text-sm text-slate-600">{course.shortDescription}</p>
-                  </div>
-                  <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-sm">
-                    <span className="flex items-center gap-1.5 text-slate-500">
-                      <Clock className="h-4 w-4" />
-                      {Math.round(course.durationMinutes / 60)}h
-                    </span>
-                    <span className="font-semibold text-indigo-600">
-                      {course.isFree ? 'Free' : formatPaiseToINR(course.pricePaise)}
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
+            {coursesLoading ? (
+              <div className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-3">
+                {[1, 2, 3].map((i) => (
+                  <SkeletonCard key={i} />
+                ))}
+              </div>
+            ) : (
+              <div className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                {(coursesData?.courses ?? []).map((course) => (
+                  <CourseCard key={course.id} course={course} />
+                ))}
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* How It Works */}
-        <section id="how-it-works" className="border-t border-slate-200 bg-white py-16">
+        {/* Learning Benefits & How It Works */}
+        <section id="how-it-works" className="bg-white py-16">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div className="text-center">
-              <h2 className="text-2xl font-bold text-slate-900">How EduSphere Works</h2>
-              <p className="mt-2 text-sm text-slate-600">Four clear steps from enrollment to verified mastery.</p>
+              <h2 className="text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
+                How EduSphere Works
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">
+                From enrollment to verified credential in four clear stages.
+              </p>
             </div>
-            <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-4">
+            <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-4">
               {[
-                { step: '01', title: 'Enroll in a Course', desc: 'Choose from free or paid courses tailored to your skill level.' },
-                { step: '02', title: 'Complete Lessons', desc: 'Follow video and text lessons with persistent progress tracking.' },
-                { step: '03', title: 'Pass Assessments', desc: 'Demonstrate mastery through timed quizzes and practical assignments.' },
-                { step: '04', title: 'Earn Your Certificate', desc: 'Download a verifiable PDF certificate with a unique QR code.' },
+                {
+                  step: '01',
+                  title: 'Enroll in a Course',
+                  desc: 'Choose from free or paid courses with clear prerequisites and outcomes.',
+                  icon: <BookOpen className="h-5 w-5" />,
+                  bg: 'bg-[#F0FDFA] border-teal-200/70',
+                },
+                {
+                  step: '02',
+                  title: 'Complete Lessons',
+                  desc: 'Learn through video and formatted lessons with persistent progress.',
+                  icon: <CheckCircle2 className="h-5 w-5" />,
+                  bg: 'bg-[#FFF7ED] border-orange-200/70',
+                },
+                {
+                  step: '03',
+                  title: 'Pass Evaluations',
+                  desc: 'Complete timed MCQ assessments and rubric-graded assignments.',
+                  icon: <FileCheck2 className="h-5 w-5" />,
+                  bg: 'bg-[#F5F3FF] border-violet-200/70',
+                },
+                {
+                  step: '04',
+                  title: 'Earn Certificate',
+                  desc: 'Download your A4 PDF certificate with a public QR verification link.',
+                  icon: <QrCode className="h-5 w-5" />,
+                  bg: 'bg-[#FFFBEB] border-amber-200/70',
+                },
               ].map((item) => (
-                <div key={item.step} className="rounded-xl border border-slate-200 bg-slate-50 p-6">
-                  <span className="text-xs font-bold tracking-wider text-indigo-600">STEP {item.step}</span>
-                  <h3 className="mt-2 text-base font-semibold text-slate-900">{item.title}</h3>
+                <div key={item.step} className={`rounded-2xl border p-6 ${item.bg}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#0D9488] shadow-xs">
+                      {item.icon}
+                    </span>
+                    <span className="text-xs font-bold tracking-wider text-slate-500">STEP {item.step}</span>
+                  </div>
+                  <h3 className="mt-4 text-base font-bold text-zinc-900">{item.title}</h3>
                   <p className="mt-2 text-sm text-slate-600">{item.desc}</p>
                 </div>
               ))}
@@ -277,27 +270,52 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* CTA */}
-        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
-          <div className="flex flex-col items-center justify-between gap-6 rounded-2xl bg-indigo-600 px-8 py-12 text-white md:flex-row">
-            <div>
-              <h2 className="text-2xl font-bold">Ready to start learning?</h2>
-              <p className="mt-1 text-sm text-indigo-100">
-                Create your free learner account and explore our published courses today.
+        {/* Verified Credentials Highlight */}
+        <section className="border-t border-slate-200 bg-[#F0FDFA]/60 py-14">
+          <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-8 px-4 sm:px-6 md:flex-row lg:px-8">
+            <div className="max-w-xl">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#0D9488] border border-teal-200">
+                <ShieldCheck className="h-4 w-4" />
+                Tamper-Resistant Verification
+              </div>
+              <h2 className="mt-3 text-2xl font-bold text-zinc-900">
+                Every certificate is backed by real completion records.
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">
+                Certificates are issued only after all mandatory lessons, assessments, and assignments
+                pass backend eligibility checks, and each PDF embeds a live verification QR code.
               </p>
             </div>
-            <div className="flex gap-3">
+            <Link
+              href="/verify/EDU-2026-PY101-0001"
+              className="rounded-xl bg-zinc-900 px-5 py-3 text-sm font-semibold text-white hover:bg-zinc-800 transition-colors"
+            >
+              Preview Sample Verification
+            </Link>
+          </div>
+        </section>
+
+        {/* CTA */}
+        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+          <div className="flex flex-col items-center justify-between gap-6 rounded-3xl bg-[#0D9488] px-8 py-12 text-white shadow-md md:flex-row">
+            <div>
+              <h2 className="text-2xl font-bold sm:text-3xl">Ready to start learning?</h2>
+              <p className="mt-1.5 text-sm text-teal-50">
+                Create your learner account in seconds and explore our published catalog.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
               <Link
                 href="/register"
-                className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-indigo-600 hover:bg-indigo-50"
+                className="rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#0F766E] hover:bg-teal-50"
               >
-                Get Started Free
+                Create Learner Account
               </Link>
               <Link
                 href="/courses"
-                className="rounded-xl border border-indigo-400 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
+                className="rounded-xl border border-teal-300/60 px-5 py-3 text-sm font-semibold text-white hover:bg-[#0F766E]"
               >
-                Browse Courses
+                Explore Courses
               </Link>
             </div>
           </div>

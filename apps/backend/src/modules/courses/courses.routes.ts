@@ -447,4 +447,210 @@ router.post('/lessons', requireAuth, requireRoles('COURSE_AUTHOR', 'ADMIN'), val
   }
 });
 
+// Update & Delete Topics / Lessons (safe soft delete when enrollments exist)
+router.patch('/topics/:topicId', requireAuth, requireRoles('COURSE_AUTHOR', 'ADMIN'), async (req, res, next) => {
+  try {
+    const topicId = String(req.params.topicId);
+    const topic = await prisma.courseTopic.findUnique({ where: { id: topicId }, include: { course: true } });
+    if (!topic) throw Errors.notFound('Topic');
+    if (topic.course.authorId !== req.user!.id && !req.user!.roles.includes('ADMIN')) {
+      throw Errors.accessDenied('You can only edit topics in your own courses.');
+    }
+    const updated = await prisma.courseTopic.update({
+      where: { id: topicId },
+      data: {
+        ...(req.body.title ? { title: String(req.body.title).trim() } : {}),
+        ...(req.body.description !== undefined ? { description: String(req.body.description) } : {}),
+        ...(req.body.orderIndex !== undefined ? { orderIndex: Number(req.body.orderIndex) } : {}),
+      },
+    });
+    sendSuccess(res, { topic: updated, message: 'Topic updated.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/topics/:topicId', requireAuth, requireRoles('COURSE_AUTHOR', 'ADMIN'), async (req, res, next) => {
+  try {
+    const topicId = String(req.params.topicId);
+    const topic = await prisma.courseTopic.findUnique({ where: { id: topicId }, include: { course: true } });
+    if (!topic) throw Errors.notFound('Topic');
+    if (topic.course.authorId !== req.user!.id && !req.user!.roles.includes('ADMIN')) {
+      throw Errors.accessDenied();
+    }
+    const enrollmentCount = await prisma.enrollment.count({ where: { courseId: topic.courseId } });
+    if (enrollmentCount > 0) {
+      throw new AppError({
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Cannot delete a topic that has active learner enrollments.',
+      });
+    }
+    await prisma.courseTopic.delete({ where: { id: topicId } });
+    sendSuccess(res, { message: 'Topic deleted.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/lessons/:lessonId', requireAuth, requireRoles('COURSE_AUTHOR', 'ADMIN'), async (req, res, next) => {
+  try {
+    const lessonId = String(req.params.lessonId);
+    const lesson = await prisma.lesson.findUnique({
+      where: { id: lessonId },
+      include: { topic: { include: { course: true } } },
+    });
+    if (!lesson) throw Errors.notFound('Lesson');
+    if (lesson.topic.course.authorId !== req.user!.id && !req.user!.roles.includes('ADMIN')) {
+      throw Errors.accessDenied();
+    }
+    const updated = await prisma.lesson.update({
+      where: { id: lessonId },
+      data: {
+        ...(req.body.title ? { title: String(req.body.title).trim() } : {}),
+        ...(req.body.type ? { type: req.body.type } : {}),
+        ...(req.body.contentMarkdown !== undefined ? { contentMarkdown: req.body.contentMarkdown } : {}),
+        ...(req.body.videoProvider !== undefined ? { videoProvider: req.body.videoProvider } : {}),
+        ...(req.body.videoUrl !== undefined ? { videoUrl: req.body.videoUrl } : {}),
+        ...(req.body.durationSeconds !== undefined ? { durationSeconds: Number(req.body.durationSeconds) } : {}),
+        ...(req.body.orderIndex !== undefined ? { orderIndex: Number(req.body.orderIndex) } : {}),
+        ...(typeof req.body.isMandatory === 'boolean' ? { isMandatory: req.body.isMandatory } : {}),
+        ...(typeof req.body.isSequential === 'boolean' ? { isSequential: req.body.isSequential } : {}),
+      },
+    });
+    sendSuccess(res, { lesson: updated, message: 'Lesson saved.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/lessons/:lessonId', requireAuth, requireRoles('COURSE_AUTHOR', 'ADMIN'), async (req, res, next) => {
+  try {
+    const lessonId = String(req.params.lessonId);
+    const lesson = await prisma.lesson.findUnique({
+      where: { id: lessonId },
+      include: { topic: { include: { course: true } } },
+    });
+    if (!lesson) throw Errors.notFound('Lesson');
+    if (lesson.topic.course.authorId !== req.user!.id && !req.user!.roles.includes('ADMIN')) {
+      throw Errors.accessDenied();
+    }
+    await prisma.lesson.update({ where: { id: lessonId }, data: { isDeleted: true } });
+    sendSuccess(res, { message: 'Lesson removed.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/lessons/:lessonId/resources', requireAuth, requireRoles('COURSE_AUTHOR', 'ADMIN'), async (req, res, next) => {
+  try {
+    const lessonId = String(req.params.lessonId);
+    const title = String(req.body?.title ?? '').trim();
+    const fileAssetId = req.body?.fileAssetId ? String(req.body.fileAssetId) : undefined;
+    const externalUrl = req.body?.externalUrl ? String(req.body.externalUrl) : undefined;
+    if (!title || (!fileAssetId && !externalUrl)) {
+      throw new AppError({
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Provide a resource title and either an uploaded file or URL.',
+      });
+    }
+    const resource = await prisma.lessonResource.create({
+      data: { lessonId, title, fileAssetId, externalUrl },
+    });
+    sendSuccess(res, { resource, message: 'Learning resource attached.' }, 201);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Create Assignment + Rubric (Course Author)
+const createAssignmentSchema = z.object({
+  courseId: z.string().min(1),
+  title: z.string().trim().min(3).max(150),
+  description: z.string().trim().min(5),
+  instructions: z.string().trim().min(5),
+  maxMarks: z.coerce.number().positive(),
+  passingPercentage: z.coerce.number().min(0).max(100).default(50),
+  allowResubmission: z.boolean().default(true),
+  isMandatory: z.boolean().default(true),
+  deadlineAt: z.string().datetime().optional(),
+  criteria: z
+    .array(
+      z.object({
+        title: z.string().trim().min(2),
+        description: z.string().optional(),
+        maxMarks: z.coerce.number().positive(),
+        weight: z.coerce.number().positive().default(1),
+      })
+    )
+    .min(1, 'Add at least one rubric criterion.'),
+});
+
+router.post(
+  '/assignments',
+  requireAuth,
+  requireRoles('COURSE_AUTHOR', 'INSTRUCTOR', 'ADMIN'),
+  validateBody(createAssignmentSchema),
+  async (req, res, next) => {
+    try {
+      const course = await prisma.course.findUnique({ where: { id: req.body.courseId } });
+      if (!course) throw Errors.notFound('Course');
+      if (course.authorId !== req.user!.id && !req.user!.roles.includes('ADMIN')) {
+        throw Errors.accessDenied('You can only add assignments to courses you own.');
+      }
+
+      const assignment = await prisma.assignment.create({
+        data: {
+          courseId: req.body.courseId,
+          title: req.body.title,
+          description: req.body.description,
+          instructions: req.body.instructions,
+          maxMarks: req.body.maxMarks,
+          passingPercentage: req.body.passingPercentage,
+          allowResubmission: req.body.allowResubmission,
+          isMandatory: req.body.isMandatory,
+          isPublished: true,
+          deadlineAt: req.body.deadlineAt ? new Date(req.body.deadlineAt) : null,
+          rubric: {
+            create: {
+              title: `${req.body.title} Rubric`,
+              criteria: {
+                create: req.body.criteria.map(
+                  (c: { title: string; description?: string; maxMarks: number; weight: number }, idx: number) => ({
+                    title: c.title,
+                    description: c.description,
+                    maxMarks: c.maxMarks,
+                    weight: c.weight,
+                    orderIndex: idx + 1,
+                  })
+                ),
+              },
+            },
+          },
+        },
+        include: { rubric: { include: { criteria: true } } },
+      });
+
+      sendSuccess(res, { assignment, message: 'Assignment and rubric created.' }, 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/courses/:courseId/history', requireAuth, requireRoles('COURSE_AUTHOR', 'ADMIN'), async (req, res, next) => {
+  try {
+    const courseId = String(req.params.courseId);
+    const history = await prisma.courseChangeHistory.findMany({
+      where: { courseId },
+      orderBy: { createdAt: 'desc' },
+      include: { actor: { select: { fullName: true, email: true } } },
+    });
+    sendSuccess(res, { history });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;
