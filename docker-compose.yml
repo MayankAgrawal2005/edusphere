@@ -3,24 +3,25 @@ services:
     build:
       context: ./services/python
     env_file:
-      - ./services/python/.env.example
+      - ./services/python/.env
     ports:
-      - "8000:8000"
+      - "${PYTHON_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 20s
+      interval: 15s
       timeout: 5s
-      retries: 3
+      retries: 5
+      start_period: 10s
 
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 15s
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 5
 
   backend:
     build:
@@ -31,8 +32,17 @@ services:
     environment:
       PYTHON_SERVICE_URL: http://python:8000
       REDIS_URL: redis://redis:6379
+      DATABASE_CA_CERT_PATH: /app/certs/prod-ca-2021.crt
+    volumes:
+      - ./apps/backend/certs/prod-ca-2021.crt:/app/certs/prod-ca-2021.crt:ro
     ports:
-      - "4000:4000"
+      - "${BACKEND_PORT:-4000}:4000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     depends_on:
       python:
         condition: service_healthy
@@ -49,7 +59,17 @@ services:
     environment:
       PYTHON_SERVICE_URL: http://python:8000
       REDIS_URL: redis://redis:6379
+      DATABASE_CA_CERT_PATH: /app/certs/prod-ca-2021.crt
+    volumes:
+      - ./apps/backend/certs/prod-ca-2021.crt:/app/certs/prod-ca-2021.crt:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f worker.js || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
     depends_on:
+      python:
+        condition: service_healthy
       redis:
         condition: service_healthy
 
@@ -57,12 +77,21 @@ services:
     build:
       context: .
       dockerfile: apps/frontend/Dockerfile
+      args:
+        API_UPSTREAM_URL: http://backend:4000
     environment:
       API_UPSTREAM_URL: http://backend:4000
     ports:
-      - "3000:3000"
+      - "${FRONTEND_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
   # Optional local PostgreSQL profile for Assessment 09 reproducibility only.
   # Default application runtime connects to Supabase Cloud via apps/backend/.env.

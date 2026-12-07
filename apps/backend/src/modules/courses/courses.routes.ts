@@ -8,17 +8,24 @@ import { sendSuccess } from '../../utils/response';
 import { AppError, Errors } from '../../utils/errors';
 import { recordAuditLog } from '../../services/audit.service';
 import { detectCircularCoursePrerequisite } from '../../services/policy.service';
+import { delCache, getCache, setCache } from '../../config/redis';
 
 const router = Router();
 
 // Categories
 router.get('/categories', async (_req, res, next) => {
   try {
+    const cached = await getCache<unknown[]>('categories:active');
+    if (cached) {
+      sendSuccess(res, { categories: cached });
+      return;
+    }
     const categories = await prisma.category.findMany({
       where: { isActive: true },
       orderBy: { name: 'asc' },
       include: { _count: { select: { courses: { where: { status: 'PUBLISHED' } } } } },
     });
+    await setCache('categories:active', categories, 120);
     sendSuccess(res, { categories });
   } catch (err) {
     next(err);
@@ -35,6 +42,7 @@ const categorySchema = z.object({
 router.post('/categories', requireAuth, requireRoles('ADMIN'), validateBody(categorySchema), async (req, res, next) => {
   try {
     const category = await prisma.category.create({ data: req.body });
+    await delCache('categories:active');
     sendSuccess(res, { category, message: 'Category created successfully.' }, 201);
   } catch (err) {
     next(err);

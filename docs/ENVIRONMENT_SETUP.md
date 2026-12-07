@@ -18,7 +18,7 @@ Never commit `.env` files or real credentials to Git.
 ## 2. Razorpay Test Mode (INR Payments)
 1. Sign in to https://dashboard.razorpay.com and switch to **Test Mode**.
 2. Go to **Account & Settings → API Keys → Generate Test Key**:
-   - **`RAZORPAY_KEY_ID`** (`rzp_test_...`) — also set `NEXT_PUBLIC_RAZORPAY_KEY_ID` in `apps/frontend/.env.local`.
+   - **`RAZORPAY_KEY_ID`** (`rzp_test_...`) — backend only (returned dynamically to Checkout when creating orders).
    - **`RAZORPAY_KEY_SECRET`** (backend only).
 3. Go to **Webhooks → Add New Webhook** (`<BACKEND_URL>/api/v1/webhooks/razorpay`) and set **`RAZORPAY_WEBHOOK_SECRET`**.
 

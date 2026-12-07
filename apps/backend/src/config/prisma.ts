@@ -4,28 +4,30 @@ import path from 'path';
 import { env } from './env';
 import { logger } from './logger';
 
-function buildDatasourceUrl(): string | undefined {
-  if (!env.DATABASE_URL) return undefined;
-  let url = env.DATABASE_URL;
+export function buildDatasourceUrl(rawUrl = env.DATABASE_URL): string | undefined {
+  if (!rawUrl) return undefined;
+  try {
+    const parsed = new URL(rawUrl);
 
-  // Enforce conservative connection limit for Supabase pooler if not explicitly set
-  if (!url.includes('connection_limit=')) {
-    const sep = url.includes('?') ? '&' : '?';
-    url = `${url}${sep}connection_limit=5`;
-  }
-
-  // Attach Supabase CA certificate path if provided
-  if (env.DATABASE_CA_CERT_PATH && !url.includes('sslrootcert=')) {
-    const resolved = path.resolve(process.cwd(), env.DATABASE_CA_CERT_PATH);
-    if (fs.existsSync(resolved)) {
-      const sep = url.includes('?') ? '&' : '?';
-      url = `${url}${sep}sslmode=verify-full&sslrootcert=${encodeURIComponent(resolved)}`;
-    } else {
-      logger.warn({ certPath: env.DATABASE_CA_CERT_PATH }, 'DATABASE_CA_CERT_PATH not found on disk');
+    if (!parsed.searchParams.has('connection_limit')) {
+      parsed.searchParams.set('connection_limit', '5');
     }
-  }
 
-  return url;
+    const rawCertPath = env.DATABASE_CA_CERT_PATH?.trim().replace(/^["']|["']$/g, '');
+    if (rawCertPath) {
+      const resolved = path.resolve(process.cwd(), rawCertPath);
+      if (fs.existsSync(resolved)) {
+        parsed.searchParams.set('sslmode', 'verify-full');
+        parsed.searchParams.set('sslrootcert', resolved.replace(/\\/g, '/'));
+      } else {
+        logger.warn({ certPath: rawCertPath }, 'DATABASE_CA_CERT_PATH not found on disk');
+      }
+    }
+
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
 }
 
 const datasourceUrl = buildDatasourceUrl();
