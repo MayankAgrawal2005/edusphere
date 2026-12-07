@@ -8,7 +8,7 @@
     "start": "node dist/server.js",
     "worker": "node dist/jobs/worker.js",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src --ext .ts",
+    "lint": "eslint src",
     "test": "vitest run",
     "test:watch": "vitest",
     "prisma:generate": "prisma generate",

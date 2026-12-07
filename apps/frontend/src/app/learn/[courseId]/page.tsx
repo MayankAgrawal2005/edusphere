@@ -1,6 +1,6 @@
 'use client';
 
-import React, { use, useEffect, useState } from 'react';
+import React, { use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -90,7 +90,10 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ courseI
     queryFn: () => apiFetch<PlayerCourseData>(`/progress/courses/${courseId}`),
   });
 
-  const flatLessons = data?.course.topics.flatMap((t) => t.lessons) ?? [];
+  const flatLessons = useMemo(
+    () => data?.course.topics.flatMap((t) => t.lessons) ?? [],
+    [data]
+  );
   const completedSet = new Set(
     (data?.enrollment.lessonProgress ?? []).filter((p) => p.isCompleted).map((p) => p.lessonId)
   );
