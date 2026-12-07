@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { CheckCircle2 } from 'lucide-react';
@@ -11,6 +11,9 @@ import { authorSections } from '@/components/nav-config';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { LoadingButton } from '@/components/ui/LoadingButton';
 import { FileUploader } from '@/components/ui/FileUploader';
+import { CurriculumBuilderPanel } from '@/components/author/CurriculumBuilderPanel';
+import { AssessmentBuilderPanel } from '@/components/author/AssessmentBuilderPanel';
+import { AssignmentBuilderPanel } from '@/components/author/AssignmentBuilderPanel';
 
 const STEPS = [
   'Basic Information',
@@ -21,10 +24,12 @@ const STEPS = [
   'Preview & Submit',
 ];
 
-export default function AuthorCreateCourseWizardPage() {
+function AuthorCreateCourseWizardInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialCourseId = searchParams.get('courseId');
   const [step, setStep] = useState(0);
-  const [courseId, setCourseId] = useState<string | null>(null);
+  const [courseId, setCourseId] = useState<string | null>(initialCourseId);
 
   // Step 1
   const [title, setTitle] = useState('');
@@ -43,29 +48,55 @@ export default function AuthorCreateCourseWizardPage() {
   const [requirementsText, setRequirementsText] = useState('Basic computer familiarity');
   const [certificateEnabled, setCertificateEnabled] = useState(true);
 
-  // Step 3 (Quick Topic + Lesson)
-  const [topicTitle, setTopicTitle] = useState('Module 1: Core Foundations');
-  const [topicId, setTopicId] = useState<string | null>(null);
-  const [lessonTitle, setLessonTitle] = useState('');
-  const [lessonType, setLessonType] = useState<'TEXT' | 'VIDEO'>('TEXT');
-  const [lessonMarkdown, setLessonMarkdown] = useState('# Welcome\n\nWrite your lesson content here.');
-  const [lessonVideoUrl, setLessonVideoUrl] = useState('');
-
-  // Step 4 (Quick Assessment)
-  const [assessTitle, setAssessTitle] = useState('Module Knowledge Check');
-  const [qPrompt, setQPrompt] = useState('');
-  const [optA, setOptA] = useState('');
-  const [optB, setOptB] = useState('');
-
-  // Step 5 (Quick Assignment)
-  const [assignTitle, setAssignTitle] = useState('Practical Course Assignment');
-  const [assignDesc, setAssignDesc] = useState('Apply your skills to solve a real-world problem.');
-  const [assignInstr, setAssignInstr] = useState('Submit a concise summary and attach supporting files.');
-
   const { data: catData } = useQuery({
     queryKey: ['public-categories'],
     queryFn: () => apiFetch<{ categories: Array<{ id: string; name: string }> }>('/categories'),
   });
+
+  const { data: hydratedCourse } = useQuery({
+    queryKey: ['wizard-course-hydrate', courseId],
+    queryFn: () =>
+      apiFetch<{
+        course: {
+          id: string;
+          title: string;
+          slug: string;
+          shortDescription: string;
+          detailedDescription: string;
+          categoryId: string;
+          difficulty: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+          durationMinutes: number;
+          thumbnailUrl?: string | null;
+          isFree: boolean;
+          pricePaise: number;
+          learningOutcomes: string[];
+          requirements: string[];
+          certificateEnabled: boolean;
+          topics: Array<{ id: string; lessons: Array<{ id: string }> }>;
+          assessments: Array<{ id: string }>;
+          assignments: Array<{ id: string }>;
+        };
+      }>(`/courses/${courseId}`),
+    enabled: !!courseId,
+  });
+
+  useEffect(() => {
+    const c = hydratedCourse?.course;
+    if (!c) return;
+    setTitle(c.title);
+    setSlug(c.slug);
+    setShortDescription(c.shortDescription);
+    setDetailedDescription(c.detailedDescription);
+    setCategoryId(c.categoryId);
+    setDifficulty(c.difficulty);
+    setDurationMinutes(c.durationMinutes);
+    setThumbnailUrl(c.thumbnailUrl ?? '');
+    setIsFree(c.isFree);
+    setPriceRupees(Math.round(c.pricePaise / 100));
+    if (c.learningOutcomes.length) setOutcomesText(c.learningOutcomes.join('\n'));
+    if (c.requirements.length) setRequirementsText(c.requirements.join('\n'));
+    setCertificateEnabled(c.certificateEnabled);
+  }, [hydratedCourse]);
 
   const saveStep1Or2 = useMutation({
     mutationFn: async () => {
@@ -97,99 +128,11 @@ export default function AuthorCreateCourseWizardPage() {
     },
     onSuccess: (res) => {
       setCourseId(res.course.id);
+      router.replace(`/author/courses/create?courseId=${res.course.id}`);
       toast.success(res.message);
       setStep((s) => s + 1);
     },
     onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Unable to save course step.'),
-  });
-
-  const addCurriculumMutation = useMutation({
-    mutationFn: async () => {
-      if (!courseId) throw new Error('Save course details first.');
-      let activeTopicId = topicId;
-      if (!activeTopicId) {
-        const tRes = await apiFetch<{ topic: { id: string } }>('/topics', {
-          method: 'POST',
-          body: JSON.stringify({ courseId, title: topicTitle, orderIndex: 1 }),
-        });
-        activeTopicId = tRes.topic.id;
-        setTopicId(activeTopicId);
-      }
-      if (lessonTitle.trim()) {
-        await apiFetch('/lessons', {
-          method: 'POST',
-          body: JSON.stringify({
-            topicId: activeTopicId,
-            title: lessonTitle,
-            slug: lessonTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-            type: lessonType,
-            contentMarkdown: lessonMarkdown,
-            videoProvider: lessonType === 'VIDEO' ? 'youtube' : undefined,
-            videoUrl: lessonType === 'VIDEO' ? lessonVideoUrl : undefined,
-            orderIndex: 1,
-          }),
-        });
-      }
-    },
-    onSuccess: () => {
-      toast.success('Curriculum saved.');
-      setStep(3);
-    },
-    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Failed to add curriculum.'),
-  });
-
-  const addAssessmentMutation = useMutation({
-    mutationFn: async () => {
-      if (!courseId) return;
-      if (!qPrompt.trim()) return;
-      await apiFetch('/assessments', {
-        method: 'POST',
-        body: JSON.stringify({
-          courseId,
-          title: assessTitle,
-          timeLimitMinutes: 20,
-          maxAttempts: 3,
-          passingPercentage: 60,
-          questions: [
-            {
-              prompt: qPrompt,
-              marks: 5,
-              options: [
-                { label: optA || 'Option A', isCorrect: true },
-                { label: optB || 'Option B', isCorrect: false },
-              ],
-            },
-          ],
-        }),
-      });
-    },
-    onSuccess: () => {
-      if (qPrompt.trim()) toast.success('Assessment saved.');
-      setStep(4);
-    },
-    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Failed to save assessment.'),
-  });
-
-  const addAssignmentMutation = useMutation({
-    mutationFn: async () => {
-      if (!courseId) return;
-      await apiFetch('/assignments', {
-        method: 'POST',
-        body: JSON.stringify({
-          courseId,
-          title: assignTitle,
-          description: assignDesc,
-          instructions: assignInstr,
-          maxMarks: 20,
-          criteria: [{ title: 'Completeness & Accuracy', maxMarks: 20, weight: 1 }],
-        }),
-      });
-    },
-    onSuccess: () => {
-      toast.success('Assignment & rubric saved.');
-      setStep(5);
-    },
-    onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Failed to save assignment.'),
   });
 
   const submitReviewMutation = useMutation({
@@ -389,125 +332,93 @@ export default function AuthorCreateCourseWizardPage() {
           </div>
         )}
 
-        {step === 2 && (
-          <div className="space-y-4 max-w-2xl">
-            <h2 className="text-lg font-bold text-zinc-900">Step 3: Curriculum (First Topic & Lesson)</h2>
-            <input
-              value={topicTitle}
-              onChange={(e) => setTopicTitle(e.target.value)}
-              placeholder="Topic Title"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-            />
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <input
-                value={lessonTitle}
-                onChange={(e) => setLessonTitle(e.target.value)}
-                placeholder="First Lesson Title"
-                className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
-              <select
-                value={lessonType}
-                onChange={(e) => setLessonType(e.target.value as 'TEXT' | 'VIDEO')}
-                className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              >
-                <option value="TEXT">Text / Markdown Lesson</option>
-                <option value="VIDEO">Video Lesson</option>
-              </select>
+        {step === 2 && courseId && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-zinc-900">Step 3: Dynamic Curriculum Builder</h2>
+                <p className="text-xs text-slate-500">
+                  Add multiple modules, video/text lessons, and downloadable resources. All changes save directly to Supabase.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+                >
+                  ← Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStep(3)}
+                  className="rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E]"
+                >
+                  Save & Continue to Assessments →
+                </button>
+              </div>
             </div>
-            {lessonType === 'VIDEO' && (
-              <input
-                value={lessonVideoUrl}
-                onChange={(e) => setLessonVideoUrl(e.target.value)}
-                placeholder="YouTube Video URL (e.g., https://www.youtube.com/watch?v=...)"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
-            )}
-            <textarea
-              rows={5}
-              value={lessonMarkdown}
-              onChange={(e) => setLessonMarkdown(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs"
-            />
-            <LoadingButton
-              type="button"
-              loading={addCurriculumMutation.isPending}
-              loadingText="Saving Curriculum..."
-              onClick={() => addCurriculumMutation.mutate()}
-            >
-              Save & Continue to Assessments
-            </LoadingButton>
+            <CurriculumBuilderPanel courseId={courseId} />
           </div>
         )}
 
-        {step === 3 && (
-          <div className="space-y-4 max-w-2xl">
-            <h2 className="text-lg font-bold text-zinc-900">Step 4: Assessment Setup</h2>
-            <input
-              value={assessTitle}
-              onChange={(e) => setAssessTitle(e.target.value)}
-              placeholder="Assessment Title"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-            />
-            <input
-              value={qPrompt}
-              onChange={(e) => setQPrompt(e.target.value)}
-              placeholder="Sample Question Prompt (optional)"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                value={optA}
-                onChange={(e) => setOptA(e.target.value)}
-                placeholder="Correct Option (A)"
-                className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
-              <input
-                value={optB}
-                onChange={(e) => setOptB(e.target.value)}
-                placeholder="Distractor Option (B)"
-                className="rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-              />
+        {step === 3 && courseId && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-zinc-900">Step 4: Multi-Question Assessment Builder</h2>
+                <p className="text-xs text-slate-500">
+                  Create one or more assessments with multiple questions, explicit correct answers, CSV import, or Question Bank reuse.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+                >
+                  ← Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStep(4)}
+                  className="rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E]"
+                >
+                  Continue to Assignments →
+                </button>
+              </div>
             </div>
-            <LoadingButton
-              type="button"
-              loading={addAssessmentMutation.isPending}
-              loadingText="Saving Assessment..."
-              onClick={() => addAssessmentMutation.mutate()}
-            >
-              Save & Continue to Assignments
-            </LoadingButton>
+            <AssessmentBuilderPanel courseId={courseId} />
           </div>
         )}
 
-        {step === 4 && (
-          <div className="space-y-4 max-w-2xl">
-            <h2 className="text-lg font-bold text-zinc-900">Step 5: Practical Assignment & Rubric</h2>
-            <input
-              value={assignTitle}
-              onChange={(e) => setAssignTitle(e.target.value)}
-              placeholder="Assignment Title"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-            />
-            <textarea
-              rows={2}
-              value={assignDesc}
-              onChange={(e) => setAssignDesc(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 p-3 text-sm"
-            />
-            <textarea
-              rows={2}
-              value={assignInstr}
-              onChange={(e) => setAssignInstr(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 p-3 text-sm"
-            />
-            <LoadingButton
-              type="button"
-              loading={addAssignmentMutation.isPending}
-              loadingText="Saving Assignment..."
-              onClick={() => addAssignmentMutation.mutate()}
-            >
-              Save & Continue to Preview
-            </LoadingButton>
+        {step === 4 && courseId && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-zinc-900">Step 5: Assignments & Dynamic Rubrics</h2>
+                <p className="text-xs text-slate-500">
+                  Create practical assignments with multi-criterion grading rubrics.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(3)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+                >
+                  ← Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStep(5)}
+                  className="rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E]"
+                >
+                  Continue to Preview →
+                </button>
+              </div>
+            </div>
+            <AssignmentBuilderPanel courseId={courseId} />
           </div>
         )}
 
@@ -519,8 +430,16 @@ export default function AuthorCreateCourseWizardPage() {
                 <CheckCircle2 className="h-4 w-4" />
                 Course Draft Saved: {title}
               </p>
+              {hydratedCourse?.course && (
+                <p className="text-xs text-slate-700">
+                  {hydratedCourse.course.topics.length} topic(s) ·{' '}
+                  {hydratedCourse.course.topics.reduce((s, t) => s + t.lessons.length, 0)} lesson(s) ·{' '}
+                  {hydratedCourse.course.assessments.length} assessment(s) ·{' '}
+                  {hydratedCourse.course.assignments.length} assignment(s)
+                </p>
+              )}
               <p className="text-xs text-slate-600">
-                You can submit this course for administrator approval now, or open the 3-panel Course Builder to add more topics and lessons.
+                Submit this course for administrator review & staff allocation, or continue editing in the Course Builder.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
@@ -537,12 +456,20 @@ export default function AuthorCreateCourseWizardPage() {
                 onClick={() => router.push(`/author/builder?courseId=${courseId}`)}
                 className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-900"
               >
-                Open in 3-Panel Builder
+                Open in Course Builder
               </button>
             </div>
           </div>
         )}
       </div>
     </PortalShell>
+  );
+}
+
+export default function AuthorCreateCourseWizardPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading course wizard...</div>}>
+      <AuthorCreateCourseWizardInner />
+    </Suspense>
   );
 }

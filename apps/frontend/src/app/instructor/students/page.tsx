@@ -22,12 +22,22 @@ interface StudentRow {
   courseId: string;
   courseTitle: string;
   enrolledAt: string;
+  lastAccessedAt?: string | null;
   completedLessons: number;
   progressPercentage: number;
   status: string;
   latestAssessmentPercentage: number | null;
   latestAssignmentStatus: string;
   atRisk: boolean;
+}
+
+function getInitials(name: string) {
+  return name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
 }
 
 export default function InstructorStudentsPage() {
@@ -73,7 +83,7 @@ export default function InstructorStudentsPage() {
       </div>
 
       {isLoading ? (
-        <SkeletonTable rows={5} cols={6} />
+        <SkeletonTable rows={5} cols={7} />
       ) : (data?.students ?? []).length === 0 ? (
         <EmptyState title="No learners have enrolled in this course yet" description="Enrolled learners will appear here once they join your assigned courses." />
       ) : (
@@ -83,9 +93,10 @@ export default function InstructorStudentsPage() {
               <tr>
                 <th className="px-5 py-3.5">Student</th>
                 <th className="px-5 py-3.5">Course</th>
-                <th className="px-5 py-3.5">Progress</th>
+                <th className="px-5 py-3.5">Lesson Progress</th>
                 <th className="px-5 py-3.5">Assessment</th>
-                <th className="px-5 py-3.5">Risk</th>
+                <th className="px-5 py-3.5">Assignment</th>
+                <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5 text-right">Details</th>
               </tr>
             </thead>
@@ -93,18 +104,29 @@ export default function InstructorStudentsPage() {
               {data!.students.map((s) => (
                 <tr key={s.enrollmentId} className="hover:bg-slate-50/70">
                   <td className="px-5 py-4">
-                    <p className="font-semibold text-zinc-900">{s.fullName}</p>
-                    <p className="text-xs text-slate-500">{s.email}</p>
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-50 text-xs font-bold text-[#0D9488] border border-teal-200">
+                        {getInitials(s.fullName)}
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-zinc-900">{s.fullName}</p>
+                        <p className="text-sm text-slate-600">{s.email}</p>
+                      </div>
+                    </div>
                   </td>
                   <td className="px-5 py-4">
-                    <p className="font-medium text-zinc-900">{s.courseTitle}</p>
+                    <p className="text-sm font-medium text-zinc-900">{s.courseTitle}</p>
                     <p className="text-xs text-slate-500">Enrolled: {formatDateTimeIST(s.enrolledAt)}</p>
                   </td>
                   <td className="px-5 py-4 w-44">
+                    <p className="text-xs text-slate-500 mb-1">{s.completedLessons} lesson(s) completed</p>
                     <ProgressBar value={s.progressPercentage} showLabel />
                   </td>
-                  <td className="px-5 py-4 text-xs font-semibold">
+                  <td className="px-5 py-4 text-sm font-semibold text-zinc-900">
                     {s.latestAssessmentPercentage !== null ? `${s.latestAssessmentPercentage}%` : '—'}
+                  </td>
+                  <td className="px-5 py-4">
+                    <StatusBadge status={s.latestAssignmentStatus} />
                   </td>
                   <td className="px-5 py-4">
                     <StatusBadge status={s.atRisk ? 'AT_RISK' : s.status} label={s.atRisk ? 'At Risk' : s.status} />

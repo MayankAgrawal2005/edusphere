@@ -42,6 +42,7 @@ export default function AssessorReviewWorkspacePage({
   const [scores, setScores] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState('');
   const [confirmPublish, setConfirmPublish] = useState(false);
+  const [downloadingAssetId, setDownloadingAssetId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['assessor-queue'],
@@ -73,12 +74,28 @@ export default function AssessorReviewWorkspacePage({
     onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Grading failed.'),
   });
 
-  const openAttachment = async (fileAssetId: string) => {
+  const openAttachment = async (fileAssetId: string, fileName: string) => {
     try {
-      const res = await apiFetch<{ signedUrl: string }>(`/uploads/${fileAssetId}/signed-url`);
-      window.open(res.signedUrl, '_blank', 'noopener,noreferrer');
+      setDownloadingAssetId(fileAssetId);
+      const res = await apiFetch<{ signedUrl: string; mimeType?: string }>(`/uploads/${fileAssetId}/signed-url`);
+      const isPreviewable =
+        res.mimeType?.startsWith('image/') || res.mimeType === 'application/pdf';
+      if (isPreviewable) {
+        window.open(res.signedUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        const a = document.createElement('a');
+        a.href = res.signedUrl;
+        a.download = fileName;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : 'Unable to open attachment.');
+      toast.error(err instanceof ApiClientError ? err.message : 'Unable to download attachment.');
+    } finally {
+      setDownloadingAssetId(null);
     }
   };
 
@@ -130,11 +147,15 @@ export default function AssessorReviewWorkspacePage({
                     <button
                       key={att.id}
                       type="button"
-                      onClick={() => void openAttachment(att.fileAssetId)}
-                      className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-zinc-900 hover:border-[#0D9488]"
+                      disabled={downloadingAssetId === att.fileAssetId}
+                      onClick={() => void openAttachment(att.fileAssetId, att.fileName)}
+                      className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-zinc-900 hover:border-[#0D9488] disabled:opacity-60"
                     >
                       <span>{att.fileName}</span>
-                      <Download className="h-4 w-4 text-[#0D9488]" />
+                      <span className="inline-flex items-center gap-1.5 text-[#0D9488]">
+                        {downloadingAssetId === att.fileAssetId ? 'Preparing Download...' : 'Download / Preview'}
+                        <Download className="h-4 w-4" />
+                      </span>
                     </button>
                   ))}
                 </div>

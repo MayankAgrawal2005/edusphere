@@ -42,6 +42,16 @@ interface ReviewDetail {
       rubric?: { criteria: Array<{ id: string; title: string; maxMarks: string }> } | null;
     }>;
   };
+  readiness?: {
+    readyToPublish: boolean;
+    checks: Array<{
+      key: string;
+      label: string;
+      passed: boolean;
+      message: string;
+      actionHref?: string;
+    }>;
+  };
 }
 
 export default function AdminCourseReviewDetailPage({ params }: { params: Promise<{ courseId: string }> }) {
@@ -155,12 +165,52 @@ export default function AdminCourseReviewDetailPage({ params }: { params: Promis
           </div>
 
           <div className="space-y-6">
+            {data.readiness && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-zinc-900">Publishing Readiness Checklist</h2>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      data.readiness.readyToPublish
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {data.readiness.readyToPublish ? 'Ready' : 'Action Needed'}
+                  </span>
+                </div>
+                <div className="space-y-2.5">
+                  {data.readiness.checks.map((c) => (
+                    <div
+                      key={c.key}
+                      className={`rounded-xl border p-3 text-xs ${
+                        c.passed
+                          ? 'border-emerald-200 bg-emerald-50/50 text-emerald-900'
+                          : 'border-rose-200 bg-rose-50/60 text-rose-900'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-semibold">
+                        <span>{c.passed ? '✓ ' : '✕ '}{c.label}</span>
+                        {!c.passed && c.actionHref && (
+                          <Link href={c.actionHref} className="underline text-[#0D9488]">
+                            Resolve →
+                          </Link>
+                        )}
+                      </div>
+                      <p className="mt-1 opacity-85">{c.message}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
               <h2 className="text-base font-bold text-zinc-900">Governance Decision</h2>
               <div className="space-y-2">
                 <LoadingButton
                   type="button"
                   className="w-full"
+                  disabled={data.readiness ? !data.readiness.readyToPublish : false}
                   onClick={() => setConfirmDecision('PUBLISH')}
                 >
                   Approve & Publish Course
