@@ -1,0 +1,24 @@
+name: EduSphere Release (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Target environment (staging or production)'
+        required: true
+        default: 'staging'
+
+jobs:
+  verify-before-release:
+    uses: ./.github/workflows/ci.yml
+
+  release-gate:
+    needs: verify-before-release
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deployment readiness check
+        run: |
+          echo "All CI gates passed for ${{ github.event.inputs.target }}."
+          echo "Trigger Vercel and Render deploy hooks when production secrets are configured."

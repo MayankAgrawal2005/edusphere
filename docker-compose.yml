@@ -1,0 +1,82 @@
+services:
+  python:
+    build:
+      context: ./services/python
+    env_file:
+      - ./services/python/.env.example
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    env_file:
+      - ./apps/backend/.env
+    environment:
+      PYTHON_SERVICE_URL: http://python:8000
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "4000:4000"
+    depends_on:
+      python:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    command: ["node", "apps/backend/dist/jobs/worker.js"]
+    env_file:
+      - ./apps/backend/.env
+    environment:
+      PYTHON_SERVICE_URL: http://python:8000
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+    environment:
+      API_UPSTREAM_URL: http://backend:4000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+  # Optional local PostgreSQL profile for Assessment 09 reproducibility only.
+  # Default application runtime connects to Supabase Cloud via apps/backend/.env.
+  postgres-assessment:
+    image: postgres:16-alpine
+    profiles: ["local-db"]
+    environment:
+      POSTGRES_USER: edusphere
+      POSTGRES_PASSWORD: edusphere_local_only
+      POSTGRES_DB: edusphere_assessment
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_assessment_data:/var/lib/postgresql/data
+
+volumes:
+  pg_assessment_data:

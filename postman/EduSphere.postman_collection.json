@@ -1,0 +1,50 @@
+{
+  "info": {
+    "name": "EduSphere LMS API v1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health Check",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/health"
+      }
+    },
+    {
+      "name": "Auth - Login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{demoEmail}}\",\n  \"password\": \"{{demoPassword}}\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/login"
+      }
+    },
+    {
+      "name": "Courses - Explore Catalog",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/courses?page=1&limit=12"
+      }
+    },
+    {
+      "name": "Enrollments - Free Course",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"courseId\": \"{{courseId}}\"\n}" },
+        "url": "{{baseUrl}}/api/v1/enrollments"
+      }
+    },
+    {
+      "name": "Admin - Platform Overview",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/admin/overview"
+      }
+    }
+  ]
+}

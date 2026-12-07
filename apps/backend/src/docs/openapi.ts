@@ -1,0 +1,50 @@
+export const openApiSpec = {
+  openapi: '3.0.3',
+  info: {
+    title: 'EduSphere LMS REST API',
+    version: '1.0.0',
+    description:
+      'EduSphere Learning Management, Course Authoring & Assessment Platform API v1. All money values are in integer paise (INR) and timestamps are UTC.',
+  },
+  servers: [{ url: '/api/v1', description: 'API v1 Base' }],
+  components: {
+    securitySchemes: {
+      cookieAuth: { type: 'apiKey', in: 'cookie', name: 'edusphere_access' },
+      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+    },
+  },
+  paths: {
+    '/health': { get: { summary: 'API v1 health check', responses: { '200': { description: 'Healthy' } } } },
+    '/auth/register': { post: { summary: 'Register a new Learner account', responses: { '201': { description: 'Created' }, '409': { description: 'Duplicate email' } } } },
+    '/auth/login': { post: { summary: 'Sign in and receive HttpOnly session cookies', responses: { '200': { description: 'Authenticated' }, '401': { description: 'Invalid credentials' } } } },
+    '/auth/refresh': { post: { summary: 'Rotate refresh session token', responses: { '200': { description: 'Rotated' } } } },
+    '/auth/logout': { post: { summary: 'Sign out and revoke current session', responses: { '200': { description: 'Signed out' } } } },
+    '/auth/me': { get: { summary: 'Get current authenticated user', security: [{ cookieAuth: [] }], responses: { '200': { description: 'User profile' } } } },
+    '/categories': { get: { summary: 'List active course categories', responses: { '200': { description: 'Categories' } } } },
+    '/courses': {
+      get: { summary: 'Search, filter, and paginate published courses', responses: { '200': { description: 'Course list' } } },
+      post: { summary: 'Create a draft course (COURSE_AUTHOR / ADMIN)', responses: { '201': { description: 'Draft created' } } },
+    },
+    '/courses/{idOrSlug}': { get: { summary: 'Get course details and curriculum preview', responses: { '200': { description: 'Course details' } } } },
+    '/enrollments': {
+      get: { summary: 'List learner enrollments', responses: { '200': { description: 'Enrollments' } } },
+      post: { summary: 'Enroll in a free course', responses: { '201': { description: 'Enrolled' } } },
+    },
+    '/progress/lessons/{lessonId}/complete': { post: { summary: 'Mark lesson completed idempotently', responses: { '200': { description: 'Progress saved' } } } },
+    '/assessments/{assessmentId}/attempts': { post: { summary: 'Start a timed assessment attempt', responses: { '201': { description: 'Attempt started' } } } },
+    '/attempts/{attemptId}/submit': { post: { summary: 'Submit attempt for deterministic Python grading', responses: { '200': { description: 'Graded' } } } },
+    '/assignments/{assignmentId}/submissions': { post: { summary: 'Submit an assignment', responses: { '201': { description: 'Submitted' } } } },
+    '/grading/submissions/{submissionId}': { post: { summary: 'Grade submission using rubric & Python service', responses: { '200': { description: 'Graded' } } } },
+    '/certificates/claim/{enrollmentId}': { post: { summary: 'Check eligibility and issue certificate', responses: { '201': { description: 'Certificate issued' } } } },
+    '/certificates/verify/{certificateNumber}': { get: { summary: 'Publicly verify a certificate by number', responses: { '200': { description: 'Verification result' } } } },
+    '/payments/orders': { post: { summary: 'Create Razorpay Test Mode order (INR)', responses: { '201': { description: 'Order created' } } } },
+    '/payments/verify': { post: { summary: 'Verify Razorpay signature and activate enrollment', responses: { '200': { description: 'Verified' } } } },
+    '/webhooks/razorpay': { post: { summary: 'Razorpay webhook receiver with raw body verification', responses: { '200': { description: 'Processed' } } } },
+    '/uploads': { post: { summary: 'Upload asset to Supabase Storage', responses: { '201': { description: 'Uploaded' } } } },
+    '/notifications': { get: { summary: 'List user notifications', responses: { '200': { description: 'Notifications' } } } },
+    '/calendar': { get: { summary: 'List learning calendar events', responses: { '200': { description: 'Events' } } } },
+    '/calendar/export.ics': { get: { summary: 'Download RFC 5545 .ics calendar file', responses: { '200': { description: 'ICS stream' } } } },
+    '/analytics/courses/{courseId}': { get: { summary: 'Get Python-computed course & at-risk analytics', responses: { '200': { description: 'Analytics' } } } },
+    '/admin/overview': { get: { summary: 'Get platform KPIs from Supabase', responses: { '200': { description: 'Metrics' } } } },
+  },
+};

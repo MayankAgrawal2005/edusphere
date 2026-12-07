@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: edusphere-backend
+    runtime: docker
+    dockerfilePath: ./apps/backend/Dockerfile.render
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_TIMEZONE
+        value: Asia/Kolkata
+      - key: PYTHON_SERVICE_URL
+        value: http://127.0.0.1:8000
+      - key: RAZORPAY_MODE
+        value: test
+      - key: EMAIL_MODE
+        value: sandbox
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: COOKIE_SECRET
+        sync: false
+      - key: INTERNAL_SERVICE_TOKEN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
