@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ApiClientError, apiFetch } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
 import { PortalShell } from '@/components/ui/PortalShell';
 import { adminSections } from '@/components/nav-config';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -17,7 +18,7 @@ export default function AdminCategoriesPage() {
   const [description, setDescription] = useState('');
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-categories'],
+    queryKey: queryKeys.categories.all,
     queryFn: () =>
       apiFetch<{ categories: Array<{ id: string; name: string; slug: string; description?: string | null; _count: { courses: number } }> }>(
         '/categories'
@@ -26,7 +27,7 @@ export default function AdminCategoriesPage() {
 
   const createCat = useMutation({
     mutationFn: () =>
-      apiFetch<{ message: string }>('/categories', {
+      apiFetch<{ category?: { id: string; name: string; slug: string; description?: string | null }; message: string }>('/categories', {
         method: 'POST',
         body: JSON.stringify({
           name,
@@ -35,11 +36,25 @@ export default function AdminCategoriesPage() {
         }),
       }),
     onSuccess: (res) => {
+      if (res.category) {
+        queryClient.setQueryData<{
+          categories: Array<{ id: string; name: string; slug: string; description?: string | null; _count: { courses: number } }>;
+        }>(queryKeys.categories.all, (prev) =>
+          prev
+            ? {
+                categories: [
+                  ...prev.categories,
+                  { ...res.category!, _count: { courses: 0 } },
+                ],
+              }
+            : prev
+        );
+      }
       toast.success(res.message);
       setName('');
       setSlug('');
       setDescription('');
-      void queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.categories.all });
     },
     onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Unable to create category.'),
   });

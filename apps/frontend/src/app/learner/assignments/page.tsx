@@ -64,6 +64,8 @@ export default function LearnerAssignmentsPage() {
     onSuccess: (res) => {
       toast.success(res.message);
       void queryClient.invalidateQueries({ queryKey: ['learner-assignments'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-enrollments'] });
+      void queryClient.invalidateQueries({ queryKey: ['assessor-queue'] });
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : 'Unable to submit assignment.');

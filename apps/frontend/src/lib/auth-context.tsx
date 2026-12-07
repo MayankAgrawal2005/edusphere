@@ -1,6 +1,7 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { RoleName } from '@edusphere/shared';
 import { apiFetch } from './api';
 
@@ -43,8 +44,22 @@ export function getRoleHomePath(roles: RoleName[]): string {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const queryClient = useQueryClient();
+  const [user, setUserState] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const prevUserIdRef = useRef<string | null>(null);
+
+  const setUser = useCallback(
+    (nextUser: AuthUser | null) => {
+      const nextId = nextUser?.id ?? null;
+      if (prevUserIdRef.current && prevUserIdRef.current !== nextId) {
+        queryClient.clear();
+      }
+      prevUserIdRef.current = nextId;
+      setUserState(nextUser);
+    },
+    [queryClient]
+  );
 
   const refreshUser = useCallback(async () => {
     try {
@@ -55,7 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setUser]);
 
   useEffect(() => {
     void refreshUser();
@@ -65,9 +80,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await apiFetch('/auth/logout', { method: 'POST', skipAuthRefresh: true });
     } finally {
+      queryClient.clear();
       setUser(null);
     }
-  }, []);
+  }, [queryClient, setUser]);
 
   return (
     <AuthContext.Provider value={{ user, loading, refreshUser, setUser, logout }}>

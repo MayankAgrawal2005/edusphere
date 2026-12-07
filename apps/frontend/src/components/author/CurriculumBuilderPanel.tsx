@@ -161,7 +161,14 @@ export function CurriculumBuilderPanel({ courseId, onAfterChange }: CurriculumBu
 
   const deleteTopicMutation = useMutation({
     mutationFn: (topicId: string) => apiFetch(`/topics/${topicId}`, { method: 'DELETE' }),
-    onSuccess: async () => {
+    onSuccess: async (_res, topicId) => {
+      queryClient.setQueryData<{ course: { id: string; title: string; topics: TopicItem[] } }>(
+        ['course-curriculum', courseId],
+        (prev) =>
+          prev
+            ? { ...prev, course: { ...prev.course, topics: prev.course.topics.filter((t) => t.id !== topicId) } }
+            : prev
+      );
       toast.success('Topic deleted.');
       await invalidateCurriculum();
     },
@@ -239,7 +246,23 @@ export function CurriculumBuilderPanel({ courseId, onAfterChange }: CurriculumBu
 
   const deleteLessonMutation = useMutation({
     mutationFn: (lessonId: string) => apiFetch(`/lessons/${lessonId}`, { method: 'DELETE' }),
-    onSuccess: async () => {
+    onSuccess: async (_res, lessonId) => {
+      queryClient.setQueryData<{ course: { id: string; title: string; topics: TopicItem[] } }>(
+        ['course-curriculum', courseId],
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                course: {
+                  ...prev.course,
+                  topics: prev.course.topics.map((t) => ({
+                    ...t,
+                    lessons: t.lessons.filter((l) => l.id !== lessonId),
+                  })),
+                },
+              }
+            : prev
+      );
       toast.success('Lesson removed.');
       await invalidateCurriculum();
     },

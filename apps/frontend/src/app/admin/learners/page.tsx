@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { formatDateTimeIST } from '@edusphere/shared';
 import { ApiClientError, apiFetch } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
 import { PortalShell } from '@/components/ui/PortalShell';
 import { adminSections } from '@/components/nav-config';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -49,10 +50,22 @@ export default function AdminLearnersPage() {
         method: 'PATCH',
         body: JSON.stringify({ isActive }),
       }),
-    onSuccess: (res) => {
+    onSuccess: (res, vars) => {
+      queryClient.setQueryData<{ learners: LearnerItem[] }>(
+        ['admin-learners', search, status],
+        (prev) =>
+          prev
+            ? {
+                learners: prev.learners.map((l) =>
+                  l.id === vars.userId ? { ...l, isActive: vars.isActive } : l
+                ),
+              }
+            : prev
+      );
       toast.success(res.message);
       setToggleTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['admin-learners'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.overview });
     },
     onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Update failed.'),
   });

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { formatDateTimeIST } from '@edusphere/shared';
 import { ApiClientError, apiFetch } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
 import { PortalShell } from '@/components/ui/PortalShell';
 import { adminSections } from '@/components/nav-config';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -40,10 +41,30 @@ export default function AdminCertificatesPage() {
         body: JSON.stringify({ reason }),
       }),
     onSuccess: (res) => {
+      const revokedId = revokeTargetId;
+      queryClient.setQueryData<{
+        certificates: Array<{
+          id: string;
+          certificateNumber: string;
+          issuedAt: string;
+          isRevoked: boolean;
+          user: { fullName: string; email: string };
+          course: { title: string };
+        }>;
+      }>(queryKeys.admin.certificates, (prev) =>
+        prev
+          ? {
+              certificates: prev.certificates.map((c) =>
+                c.id === revokedId ? { ...c, isRevoked: true } : c
+              ),
+            }
+          : prev
+      );
       toast.success(res.message);
       setRevokeTargetId(null);
       setReason('');
-      void queryClient.invalidateQueries({ queryKey: ['admin-certificates'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.certificates });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.overview });
     },
     onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Revocation failed.'),
   });

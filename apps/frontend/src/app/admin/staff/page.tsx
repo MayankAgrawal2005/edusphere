@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Mail, RefreshCw, UserPlus, X } from 'lucide-react';
 import { formatDateTimeIST } from '@edusphere/shared';
 import { ApiClientError, apiFetch } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
 import { PortalShell } from '@/components/ui/PortalShell';
 import { adminSections } from '@/components/nav-config';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -70,7 +71,9 @@ export default function AdminStaffPage() {
       setModalOpen(false);
       setInviteName('');
       setInviteEmail('');
-      void queryClient.invalidateQueries({ queryKey: ['admin-staff'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.staff });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.staffAlloc });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.overview });
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : 'Unable to send invitation.');
@@ -93,10 +96,24 @@ export default function AdminStaffPage() {
         method: 'PATCH',
         body: JSON.stringify({ isActive }),
       }),
-    onSuccess: (res) => {
+    onSuccess: (res, vars) => {
+      queryClient.setQueryData<{ staffUsers: StaffUser[]; invitations: InvitationItem[] }>(
+        ['admin-staff', search, roleFilter],
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                staffUsers: prev.staffUsers.map((u) =>
+                  u.id === vars.userId ? { ...u, isActive: vars.isActive } : u
+                ),
+              }
+            : prev
+      );
       toast.success(res.message);
       setToggleTarget(null);
-      void queryClient.invalidateQueries({ queryKey: ['admin-staff'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.staff });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.staffAlloc });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.overview });
     },
     onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Status update failed.'),
   });

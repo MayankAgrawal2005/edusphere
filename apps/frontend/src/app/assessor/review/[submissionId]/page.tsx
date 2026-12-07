@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { Download } from 'lucide-react';
 import { formatDateTimeIST } from '@edusphere/shared';
 import { ApiClientError, apiFetch } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
 import { PortalShell } from '@/components/ui/PortalShell';
 import { assessorSections } from '@/components/nav-config';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -66,9 +67,25 @@ export default function AssessorReviewWorkspacePage({
         }),
       }),
     onSuccess: (res, publish) => {
+      if (publish) {
+        queryClient.setQueryData<{ submissions: SubmissionItem[] }>(queryKeys.assessor.queue, (prev) =>
+          prev
+            ? {
+                submissions: prev.submissions.map((s) =>
+                  s.id === submissionId
+                    ? { ...s, status: 'GRADED', grade: { totalMarks: '0', maxMarks: '0', percentage: '0', isPublished: true } }
+                    : s
+                ),
+              }
+            : prev
+        );
+      }
       toast.success(res.message);
       setConfirmPublish(false);
-      void queryClient.invalidateQueries({ queryKey: ['assessor-queue'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.assessor.queue });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.learner.assignments });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.learner.enrollments });
+      void queryClient.invalidateQueries({ queryKey: ['instructor-students'] });
       if (publish) router.push('/assessor/graded');
     },
     onError: (err) => toast.error(err instanceof ApiClientError ? err.message : 'Grading failed.'),
