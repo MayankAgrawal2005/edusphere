@@ -8,7 +8,7 @@ import { sendSuccess } from '../../utils/response';
 import { AppError, Errors } from '../../utils/errors';
 import { recordAuditLog } from '../../services/audit.service';
 import { detectCircularCoursePrerequisite } from '../../services/policy.service';
-import { delCache, getCache, setCache } from '../../config/redis';
+import { delCache, delCacheByPrefix, getCache, setCache } from '../../config/redis';
 
 const router = Router();
 
@@ -60,6 +60,24 @@ router.get('/courses', optionalAuth, async (req, res, next) => {
     const pricing = typeof req.query.pricing === 'string' ? req.query.pricing.trim().toLowerCase() : '';
     const sort = typeof req.query.sort === 'string' ? req.query.sort : 'newest';
     const scope = typeof req.query.scope === 'string' ? req.query.scope : 'public';
+
+    const isPublicCatalog =
+      scope === 'public' ||
+      (!req.user?.roles.includes('COURSE_AUTHOR') &&
+        !req.user?.roles.includes('INSTRUCTOR') &&
+        !req.user?.roles.includes('ADMIN'));
+
+    const publicCacheKey = isPublicCatalog
+      ? `courses:public:list:${page}:${limit}:${search}:${categorySlug}:${difficulty}:${pricing}:${sort}`
+      : null;
+
+    if (publicCacheKey) {
+      const cached = await getCache<{ courses: unknown[]; meta: unknown }>(publicCacheKey);
+      if (cached) {
+        sendSuccess(res, { courses: cached.courses }, 200, cached.meta as Record<string, unknown>);
+        return;
+      }
+    }
 
     const where: Prisma.CourseWhereInput = {};
 
@@ -126,12 +144,17 @@ router.get('/courses', optionalAuth, async (req, res, next) => {
       prisma.course.count({ where }),
     ]);
 
-    sendSuccess(res, { courses }, 200, {
+    const meta = {
       page,
       limit,
       total,
       totalPages: Math.ceil(total / limit),
-    });
+    };
+    if (publicCacheKey) {
+      await setCache(publicCacheKey, { courses, meta }, 60);
+    }
+
+    sendSuccess(res, { courses }, 200, meta);
   } catch (err) {
     next(err);
   }
@@ -141,6 +164,14 @@ router.get('/courses', optionalAuth, async (req, res, next) => {
 router.get('/courses/:idOrSlug', optionalAuth, async (req, res, next) => {
   try {
     const idOrSlug = String(req.params.idOrSlug);
+    const detailCacheKey = !req.user ? `courses:public:detail:${idOrSlug}` : null;
+    if (detailCacheKey) {
+      const cached = await getCache<unknown>(detailCacheKey);
+      if (cached) {
+        sendSuccess(res, cached);
+        return;
+      }
+    }
     const course = await prisma.course.findFirst({
       where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
       include: {
@@ -203,6 +234,10 @@ router.get('/courses/:idOrSlug', optionalAuth, async (req, res, next) => {
         where: { userId_courseId: { userId: req.user.id, courseId: course.id } },
         select: { id: true, status: true, progressPercentage: true, lastLessonId: true },
       });
+    }
+
+    if (detailCacheKey && course.status === CourseStatus.PUBLISHED) {
+      await setCache(detailCacheKey, { course, enrollment: null }, 60);
     }
 
     sendSuccess(res, { course, enrollment });
@@ -298,6 +333,8 @@ router.patch(
           action: 'COURSE_UPDATED',
         },
       });
+
+      await delCacheByPrefix('courses:public:');
 
       sendSuccess(res, { course: updated, message: 'Course details updated successfully.' });
     } catch (err) {

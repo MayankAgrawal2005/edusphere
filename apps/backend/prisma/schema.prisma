@@ -405,6 +405,7 @@ model CourseStaffAssignment {
 
   @@unique([courseId, userId, roleCode])
   @@index([userId, roleCode])
+  @@index([courseId, roleCode])
 }
 
 model CourseChangeHistory {
@@ -609,6 +610,7 @@ model AssessmentAttempt {
 
   @@unique([enrollmentId, assessmentVersionId, attemptNumber])
   @@index([userId, status])
+  @@index([userId, assessmentVersionId])
 }
 
 model AttemptAnswer {
@@ -748,6 +750,7 @@ model AssignmentSubmission {
 
   @@unique([assignmentId, enrollmentId, submissionNumber])
   @@index([userId, status])
+  @@index([assignmentId, status])
 }
 
 model SubmissionAttachment {

@@ -10,6 +10,7 @@ import { AppError, Errors } from '../../utils/errors';
 import { hashToken } from '../auth/auth.service';
 import { enqueueOutboxEvent } from '../../services/outbox.service';
 import { recordAuditLog } from '../../services/audit.service';
+import { delCache, delCacheByPrefix } from '../../config/redis';
 
 const router = Router();
 
@@ -293,6 +294,7 @@ router.patch('/users/:userId/status', requireAuth, requireRoles('ADMIN'), async 
       user: { id: updated.id, isActive: updated.isActive },
       message: isActive ? 'Account activated successfully.' : 'Account deactivated successfully.',
     });
+    await delCache(`auth:user:${userId}`);
   } catch (err) {
     next(err);
   }
@@ -1024,6 +1026,8 @@ router.post(
         });
         return c;
       });
+
+      await delCacheByPrefix('courses:public:');
 
       const msg =
         targetStatus === 'PUBLISHED'

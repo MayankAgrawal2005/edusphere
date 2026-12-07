@@ -10,7 +10,7 @@ export function buildDatasourceUrl(rawUrl = env.DATABASE_URL): string | undefine
     const parsed = new URL(rawUrl);
 
     if (!parsed.searchParams.has('connection_limit')) {
-      parsed.searchParams.set('connection_limit', '5');
+      parsed.searchParams.set('connection_limit', '10');
     }
 
     const rawCertPath = env.DATABASE_CA_CERT_PATH?.trim().replace(/^["']|["']$/g, '');

@@ -7,7 +7,7 @@ import { sendSuccess } from '../../utils/response';
 import { AppError, Errors } from '../../utils/errors';
 import { enqueueOutboxEvent } from '../../services/outbox.service';
 import {
-  computeEnrollmentCompletionSummary,
+  buildCompletionSummaryFromEnrollment,
   ensureLessonUnlocked,
   recalculateEnrollmentProgress,
   syncEnrollmentCompletion,
@@ -33,31 +33,80 @@ router.get('/enrollments', requireAuth, async (req, res, next) => {
             difficulty: true,
             durationMinutes: true,
             certificateEnabled: true,
+            certificateRequirement: { select: { policyVersion: true } },
             category: { select: { name: true } },
+            topics: {
+              select: {
+                lessons: {
+                  where: { isDeleted: false },
+                  select: { id: true, title: true, isMandatory: true },
+                },
+              },
+            },
+            assessments: {
+              where: { isMandatory: true, isPublished: true },
+              select: {
+                id: true,
+                title: true,
+                passingPercentage: true,
+                versions: { select: { id: true } },
+              },
+            },
+            assignments: {
+              where: { isMandatory: true, isPublished: true },
+              select: { id: true, title: true, passingPercentage: true },
+            },
+          },
+        },
+        lessonProgress: { select: { lessonId: true, isCompleted: true } },
+        assessmentAttempts: {
+          select: {
+            assessmentVersionId: true,
+            result: {
+              select: { isPublished: true, passed: true, earnedMarks: true, totalMarks: true },
+            },
+          },
+        },
+        submissions: {
+          orderBy: { submissionNumber: 'desc' },
+          select: {
+            assignmentId: true,
+            status: true,
+            grade: {
+              select: { isPublished: true, passed: true, totalMarks: true, maxMarks: true },
+            },
           },
         },
         certificate: { select: { id: true, certificateNumber: true, isRevoked: true } },
       },
     });
-    const enriched = await Promise.all(
-      enrollments.map(async (e) => {
-        const s = await computeEnrollmentCompletionSummary(e.id);
-        return {
-          ...e,
-          completionSummary: {
-            lessonCompletion: s.lessonCompletion,
-            assessmentCompletion: s.assessmentCompletion,
-            assignmentCompletion: s.assignmentCompletion,
-            academicStatus: s.academicStatus,
-            academicStatusLabel: s.academicStatusLabel,
-            certificateEligible: s.certificateEligible,
-            certificateStatus: s.certificateStatus,
-            reasons: s.reasons,
-            missingRequirements: s.missingRequirements,
-          },
-        };
-      })
-    );
+    const enriched = enrollments.map((e) => {
+      const s = buildCompletionSummaryFromEnrollment(e);
+      return {
+        id: e.id,
+        userId: e.userId,
+        courseId: e.courseId,
+        status: e.status,
+        progressPercentage: e.progressPercentage,
+        enrolledAt: e.enrolledAt,
+        completedAt: e.completedAt,
+        lastAccessedAt: e.lastAccessedAt,
+        lastLessonId: e.lastLessonId,
+        course: {
+          id: e.course.id,
+          title: e.course.title,
+          slug: e.course.slug,
+          shortDescription: e.course.shortDescription,
+          thumbnailUrl: e.course.thumbnailUrl,
+          difficulty: e.course.difficulty,
+          durationMinutes: e.course.durationMinutes,
+          certificateEnabled: e.course.certificateEnabled,
+          category: e.course.category,
+        },
+        certificate: e.certificate,
+        completionSummary: s,
+      };
+    });
     sendSuccess(res, { enrollments: enriched });
   } catch (err) {
     next(err);

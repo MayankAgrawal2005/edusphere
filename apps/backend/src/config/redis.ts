@@ -75,6 +75,24 @@ export async function delCache(key: string): Promise<void> {
   }
 }
 
+export async function delCacheByPrefix(prefix: string): Promise<void> {
+  const client = getRedisClient();
+  if (!client) return;
+  try {
+    let cursor = '0';
+    const match = `${KEY_PREFIX}${prefix}*`;
+    do {
+      const [nextCursor, keys] = await client.scan(cursor, 'MATCH', match, 'COUNT', 100);
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        await client.del(...keys);
+      }
+    } while (cursor !== '0');
+  } catch {
+    // Non-fatal
+  }
+}
+
 export async function pingRedis(): Promise<{ connected: boolean; mode: string }> {
   const client = getRedisClient();
   if (!client) return { connected: false, mode: 'disabled' };

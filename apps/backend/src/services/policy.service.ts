@@ -145,42 +145,54 @@ export type AcademicStatus =
   | 'REQUIREMENTS_NOT_PASSED'
   | 'COMPLETED';
 
-export async function computeEnrollmentCompletionSummary(enrollmentId: string) {
-  const enrollment = await prisma.enrollment.findUnique({
-    where: { id: enrollmentId },
-    include: {
-      course: {
-        include: {
-          certificateRequirement: true,
-          topics: {
-            include: {
-              lessons: {
-                where: { isDeleted: false },
-                select: { id: true, title: true, isMandatory: true },
-              },
-            },
-          },
-          assessments: {
-            where: { isMandatory: true, isPublished: true },
-            include: { versions: true },
-          },
-          assignments: {
-            where: { isMandatory: true, isPublished: true },
-          },
-        },
-      },
-      lessonProgress: true,
-      assessmentAttempts: { include: { result: true } },
-      submissions: {
-        orderBy: { submissionNumber: 'desc' },
-        include: { grade: true },
-      },
-      certificate: true,
-    },
-  });
+export interface EnrollmentWithCompletionRelations {
+  id: string;
+  userId: string;
+  courseId: string;
+  status: string;
+  course: {
+    id: string;
+    certificateEnabled: boolean;
+    certificateRequirement: { policyVersion: number } | null;
+    topics: Array<{
+      lessons: Array<{ id: string; title: string; isMandatory: boolean }>;
+    }>;
+    assessments: Array<{
+      id: string;
+      title: string;
+      passingPercentage: unknown;
+      versions: Array<{ id: string }>;
+    }>;
+    assignments: Array<{
+      id: string;
+      title: string;
+      passingPercentage: unknown;
+    }>;
+  };
+  lessonProgress: Array<{ lessonId: string; isCompleted: boolean }>;
+  assessmentAttempts: Array<{
+    assessmentVersionId: string;
+    result: {
+      isPublished: boolean;
+      passed: boolean;
+      earnedMarks: unknown;
+      totalMarks: unknown;
+    } | null;
+  }>;
+  submissions: Array<{
+    assignmentId: string;
+    status: string;
+    grade: {
+      isPublished: boolean;
+      passed: boolean;
+      totalMarks: unknown;
+      maxMarks: unknown;
+    } | null;
+  }>;
+  certificate: { id: string } | null;
+}
 
-  if (!enrollment) throw Errors.notFound('Enrollment');
-
+export function buildCompletionSummaryFromEnrollment(enrollment: EnrollmentWithCompletionRelations) {
   const allLessons = enrollment.course.topics.flatMap((t) => t.lessons);
   const mandatoryLessons = allLessons.filter((l) => l.isMandatory);
   const completedSet = new Set(
@@ -349,7 +361,6 @@ export async function computeEnrollmentCompletionSummary(enrollmentId: string) {
         : 'PENDING';
 
   return {
-    enrollment,
     lessonCompletion: {
       completed: completedTotal,
       total: allLessons.length,
@@ -378,6 +389,49 @@ export async function computeEnrollmentCompletionSummary(enrollmentId: string) {
       ? reasons
       : ['Certificates are not enabled for this course.'],
     missingRequirements,
+  };
+}
+
+export async function computeEnrollmentCompletionSummary(enrollmentId: string) {
+  const enrollment = await prisma.enrollment.findUnique({
+    where: { id: enrollmentId },
+    include: {
+      course: {
+        include: {
+          certificateRequirement: true,
+          topics: {
+            include: {
+              lessons: {
+                where: { isDeleted: false },
+                select: { id: true, title: true, isMandatory: true },
+              },
+            },
+          },
+          assessments: {
+            where: { isMandatory: true, isPublished: true },
+            include: { versions: true },
+          },
+          assignments: {
+            where: { isMandatory: true, isPublished: true },
+          },
+        },
+      },
+      lessonProgress: true,
+      assessmentAttempts: { include: { result: true } },
+      submissions: {
+        orderBy: { submissionNumber: 'desc' },
+        include: { grade: true },
+      },
+      certificate: true,
+    },
+  });
+
+  if (!enrollment) throw Errors.notFound('Enrollment');
+
+  const computed = buildCompletionSummaryFromEnrollment(enrollment);
+  return {
+    enrollment,
+    ...computed,
   };
 }
 

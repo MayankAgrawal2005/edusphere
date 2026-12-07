@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { RoleName } from '@edusphere/shared';
 import { env } from '../config/env';
 import { prisma } from '../config/prisma';
+import { getCache, setCache } from '../config/redis';
 import { Errors } from '../utils/errors';
 
 export interface AuthenticatedUser {
@@ -12,11 +13,9 @@ export interface AuthenticatedUser {
   roles: RoleName[];
 }
 
-declare global {
-  namespace Express {
-    interface Request {
-      user?: AuthenticatedUser;
-    }
+declare module 'express-serve-static-core' {
+  interface Request {
+    user?: AuthenticatedUser;
   }
 }
 
@@ -60,31 +59,50 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       return;
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.sub },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        isActive: true,
-        roles: { include: { role: { select: { code: true } } } },
-      },
-    });
+    const cacheKey = `auth:user:${decoded.sub}`;
+    let cachedUser = await getCache<{
+      id: string;
+      email: string;
+      fullName: string;
+      isActive: boolean;
+      roles: RoleName[];
+    }>(cacheKey);
 
-    if (!user) {
-      next(Errors.sessionExpired());
-      return;
+    if (!cachedUser) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: decoded.sub },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          isActive: true,
+          roles: { include: { role: { select: { code: true } } } },
+        },
+      });
+      if (!dbUser) {
+        next(Errors.sessionExpired());
+        return;
+      }
+      cachedUser = {
+        id: dbUser.id,
+        email: dbUser.email,
+        fullName: dbUser.fullName,
+        isActive: dbUser.isActive,
+        roles: dbUser.roles.map((r) => r.role.code as RoleName),
+      };
+      await setCache(cacheKey, cachedUser, 30);
     }
-    if (!user.isActive) {
+
+    if (!cachedUser.isActive) {
       next(Errors.accountInactive());
       return;
     }
 
     req.user = {
-      id: user.id,
-      email: user.email,
-      fullName: user.fullName,
-      roles: user.roles.map((r) => r.role.code as RoleName),
+      id: cachedUser.id,
+      email: cachedUser.email,
+      fullName: cachedUser.fullName,
+      roles: cachedUser.roles,
     };
     next();
   } catch (err) {
