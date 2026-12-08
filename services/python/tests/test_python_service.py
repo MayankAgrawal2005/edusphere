@@ -154,3 +154,60 @@ def test_mcq_grading_benchmark():
     elapsed_ms = (time.perf_counter() - start) * 1000
     assert res.status_code == 200
     assert elapsed_ms < 500
+
+
+def test_mcq_all_correct_and_all_incorrect_scenarios():
+    questions = [
+        {"question_id": "q1", "correct_option_ids": ["o1"], "marks": "5", "negative_marks": "0", "allow_multiple": False},
+        {"question_id": "q2", "correct_option_ids": ["o3", "o4"], "marks": "5", "negative_marks": "0", "allow_multiple": True},
+    ]
+
+    # All correct
+    all_ok = client.post(
+        "/v1/grading/mcq",
+        json={
+            "assessment_version_id": "v-ok",
+            "passing_percentage": "60",
+            "negative_marking_enabled": False,
+            "questions": questions,
+            "answers": [
+                {"question_id": "q1", "selected_option_ids": ["o1"]},
+                {"question_id": "q2", "selected_option_ids": ["o4", "o3"]},
+            ],
+        },
+        headers=HEADERS,
+    )
+    assert all_ok.status_code == 200
+    d1 = all_ok.json()
+    assert d1["earned_marks"] == "10.00"
+    assert d1["percentage"] == "100.00"
+    assert d1["passed"] is True
+    assert d1["correct_count"] == 2
+    assert d1["incorrect_count"] == 0
+    assert d1["unanswered_count"] == 0
+    assert all(b["status"] == "CORRECT" for b in d1["breakdown"])
+
+    # All incorrect
+    all_bad = client.post(
+        "/v1/grading/mcq",
+        json={
+            "assessment_version_id": "v-bad",
+            "passing_percentage": "60",
+            "negative_marking_enabled": False,
+            "questions": questions,
+            "answers": [
+                {"question_id": "q1", "selected_option_ids": ["o2"]},
+                {"question_id": "q2", "selected_option_ids": ["o3"]},
+            ],
+        },
+        headers=HEADERS,
+    )
+    assert all_bad.status_code == 200
+    d2 = all_bad.json()
+    assert d2["earned_marks"] == "0.00"
+    assert d2["percentage"] == "0.00"
+    assert d2["passed"] is False
+    assert d2["correct_count"] == 0
+    assert d2["incorrect_count"] == 2
+    assert d2["unanswered_count"] == 0
+    assert all(b["status"] == "INCORRECT" for b in d2["breakdown"])

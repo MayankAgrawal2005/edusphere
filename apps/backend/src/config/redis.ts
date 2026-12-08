@@ -11,6 +11,9 @@ let outboxQueue: Queue | null = null;
 
 export function getRedisClient(): IORedis | null {
   if (!env.REDIS_URL) return null;
+  if (env.NODE_ENV === 'test' && process.env.FORCE_REDIS_IN_TEST !== 'true') {
+    return null;
+  }
   if (!redisClient) {
     const useTls = env.REDIS_URL.startsWith('rediss://');
     redisClient = new IORedis(env.REDIS_URL, {

@@ -29,8 +29,10 @@ interface AttemptData {
       isPublished: boolean;
       breakdownJson?: Array<{
         question_id: string;
+        status: 'CORRECT' | 'INCORRECT' | 'PARTIALLY_CORRECT' | 'UNANSWERED';
         is_correct: boolean;
         earned_marks: string;
+        max_marks: string;
       }>;
     } | null;
     assessmentVersion: {
@@ -66,6 +68,20 @@ interface AttemptData {
       passed: boolean;
     } | null;
   }>;
+  statistics: {
+    totalQuestions: number;
+    answeredQuestions: number;
+    correctQuestions: number;
+    incorrectQuestions: number;
+    partiallyCorrectQuestions: number;
+    unansweredQuestions: number;
+  };
+  attemptStats: {
+    attemptsUsed: number;
+    maxAttempts: number;
+    remainingAttempts: number;
+    activeAttemptId: string | null;
+  };
 }
 
 export default function AssessmentAttemptPage({
@@ -145,24 +161,22 @@ export default function AssessmentAttemptPage({
     return <div className="p-10 text-center text-sm text-slate-500">Loading assessment...</div>;
   }
 
-  const { attempt, attemptHistory } = data;
+  const { attempt, attemptHistory, statistics, attemptStats } = data;
   const questions = attempt.assessmentVersion.questions;
-  const answeredCount = questions.filter((q) => (selectedMap[q.id]?.length ?? 0) > 0).length;
-  const unansweredCount = questions.length - answeredCount;
   const isGraded = attempt.status !== 'IN_PROGRESS' && Boolean(attempt.result?.isPublished);
+  const answeredCount = isGraded
+    ? statistics.answeredQuestions
+    : questions.filter((q) => (selectedMap[q.id]?.length ?? 0) > 0).length;
+  const unansweredCount = isGraded
+    ? statistics.unansweredQuestions
+    : questions.length - answeredCount;
 
   const breakdownMap = new Map(
     (attempt.result?.breakdownJson ?? []).map((b) => [b.question_id, b])
   );
-  const correctCount = isGraded
-    ? questions.filter((q) => breakdownMap.get(q.id)?.is_correct).length
-    : 0;
-  const incorrectCount = isGraded ? answeredCount - correctCount : 0;
-
-  const remainingAttempts = Math.max(
-    0,
-    attempt.assessmentVersion.assessment.maxAttempts - attemptHistory.length
-  );
+  const correctCount = isGraded ? statistics.correctQuestions : 0;
+  const incorrectCount = isGraded ? statistics.incorrectQuestions : 0;
+  const remainingAttempts = attemptStats.remainingAttempts;
 
   const timeTakenSec =
     attempt.submittedAt && attempt.startedAt
@@ -255,7 +269,14 @@ export default function AssessmentAttemptPage({
               </div>
 
               <div className="flex flex-wrap gap-2">
-                {remainingAttempts > 0 ? (
+                {attemptStats.activeAttemptId ? (
+                  <Link
+                    href={`/assessments/${assessmentId}/attempt/${attemptStats.activeAttemptId}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F766E]"
+                  >
+                    Resume Active Attempt
+                  </Link>
+                ) : remainingAttempts > 0 ? (
                   <LoadingButton
                     type="button"
                     size="sm"
@@ -309,12 +330,41 @@ export default function AssessmentAttemptPage({
           {questions.map((q, idx) => {
             const selected = selectedMap[q.id] ?? [];
             const breakdown = breakdownMap.get(q.id);
+            const qStatus = breakdown?.status ?? (selected.length > 0 ? 'INCORRECT' : 'UNANSWERED');
             return (
               <div key={q.id} className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
                 <div className="flex items-start justify-between gap-4">
-                  <p className="text-sm font-semibold text-zinc-900">
-                    Q{idx + 1}. {q.prompt}
-                  </p>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-zinc-900">
+                        Q{idx + 1}. {q.prompt}
+                      </p>
+                      {isGraded && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            qStatus === 'CORRECT'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : qStatus === 'PARTIALLY_CORRECT'
+                                ? 'bg-amber-100 text-amber-800'
+                                : qStatus === 'UNANSWERED'
+                                  ? 'bg-slate-100 text-slate-700'
+                                  : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {qStatus === 'CORRECT'
+                            ? 'Correct'
+                            : qStatus === 'PARTIALLY_CORRECT'
+                              ? 'Partially Correct'
+                              : qStatus === 'UNANSWERED'
+                                ? 'Unanswered'
+                                : 'Incorrect'}
+                        </span>
+                      )}
+                    </div>
+                    {isGraded && selected.length === 0 && (
+                      <p className="text-xs font-medium text-slate-500">Your Answer: No answer selected</p>
+                    )}
+                  </div>
                   <span className="shrink-0 text-xs font-semibold text-slate-600">
                     {isGraded && breakdown
                       ? `${breakdown.earned_marks}/${q.marks} marks`
@@ -345,12 +395,17 @@ export default function AssessmentAttemptPage({
                         className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left text-sm transition ${optionStyle}`}
                       >
                         <span>{o.label}</span>
-                        {isGraded && o.isCorrect && (
-                          <span className="text-xs font-bold text-emerald-700">✓ Correct Answer</span>
-                        )}
-                        {isGraded && isSelected && !o.isCorrect && (
-                          <span className="text-xs font-bold text-rose-700">✕ Your Answer</span>
-                        )}
+                        <span className="flex items-center gap-2 text-xs font-bold">
+                          {isGraded && isSelected && o.isCorrect && (
+                            <span className="text-emerald-700">✓ Your Answer · Correct</span>
+                          )}
+                          {isGraded && !isSelected && o.isCorrect && (
+                            <span className="text-emerald-700">✓ Correct Answer</span>
+                          )}
+                          {isGraded && isSelected && !o.isCorrect && (
+                            <span className="text-rose-700">✕ Your Answer</span>
+                          )}
+                        </span>
                       </button>
                     );
                   })}

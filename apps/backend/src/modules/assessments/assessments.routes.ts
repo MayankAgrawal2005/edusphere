@@ -466,8 +466,78 @@ router.get('/attempts/:attemptId', requireAuth, async (req, res, next) => {
     const canReviewAnswers =
       attempt.status !== 'IN_PROGRESS' && Boolean(attempt.result?.isPublished);
 
+    const rawBreakdown = Array.isArray(attempt.result?.breakdownJson)
+      ? (attempt.result!.breakdownJson as Array<{
+          question_id: string;
+          status?: string;
+          is_correct?: boolean;
+          earned_marks?: string | number;
+          max_marks?: string | number;
+          selected_option_ids?: string[];
+          correct_option_ids?: string[];
+        }>)
+      : [];
+
+    const breakdownByQuestionId = new Map(rawBreakdown.map((b) => [b.question_id, b]));
+    const answerByQuestionId = new Map(attempt.answers.map((a) => [a.questionId, a.selectedOptionIds]));
+
+    let answeredQuestions = 0;
+    let correctQuestions = 0;
+    let incorrectQuestions = 0;
+    let partiallyCorrectQuestions = 0;
+    let unansweredQuestions = 0;
+
+    const normalizedBreakdown = attempt.assessmentVersion.questions.map((q) => {
+      const b = breakdownByQuestionId.get(q.id);
+      const selectedIds = answerByQuestionId.get(q.id) ?? b?.selected_option_ids ?? [];
+      const isAnswered = selectedIds.length > 0;
+
+      let status: 'CORRECT' | 'INCORRECT' | 'PARTIALLY_CORRECT' | 'UNANSWERED';
+      if (b?.status === 'CORRECT' || b?.is_correct === true) {
+        status = 'CORRECT';
+      } else if (b?.status === 'PARTIALLY_CORRECT') {
+        status = 'PARTIALLY_CORRECT';
+      } else if (b?.status === 'UNANSWERED' || (!b && !isAnswered)) {
+        status = 'UNANSWERED';
+      } else if (b?.status === 'INCORRECT' || b?.is_correct === false) {
+        status = 'INCORRECT';
+      } else {
+        status = isAnswered ? 'INCORRECT' : 'UNANSWERED';
+      }
+
+      if (status === 'UNANSWERED') {
+        unansweredQuestions++;
+      } else {
+        answeredQuestions++;
+        if (status === 'CORRECT') correctQuestions++;
+        else if (status === 'PARTIALLY_CORRECT') partiallyCorrectQuestions++;
+        else incorrectQuestions++;
+      }
+
+      return {
+        question_id: q.id,
+        status,
+        is_correct: status === 'CORRECT',
+        earned_marks: b?.earned_marks !== undefined ? String(b.earned_marks) : '0.00',
+        max_marks: b?.max_marks !== undefined ? String(b.max_marks) : String(q.marks),
+        selected_option_ids: selectedIds,
+        ...(canReviewAnswers
+          ? {
+              correct_option_ids:
+                b?.correct_option_ids ?? q.options.filter((o) => o.isCorrect).map((o) => o.id),
+            }
+          : {}),
+      };
+    });
+
     const sanitizedAttempt = {
       ...attempt,
+      result: attempt.result
+        ? {
+            ...attempt.result,
+            breakdownJson: canReviewAnswers ? normalizedBreakdown : [],
+          }
+        : null,
       assessmentVersion: {
         ...attempt.assessmentVersion,
         questions: attempt.assessmentVersion.questions.map((q) => ({
@@ -496,17 +566,47 @@ router.get('/attempts/:attemptId', requireAuth, async (req, res, next) => {
       orderBy: { attemptNumber: 'asc' },
       select: {
         id: true,
+        assessmentVersionId: true,
         attemptNumber: true,
         status: true,
         startedAt: true,
         submittedAt: true,
+        expiresAt: true,
         result: {
           select: { earnedMarks: true, totalMarks: true, percentage: true, passed: true },
         },
       },
     });
 
-    sendSuccess(res, { attempt: sanitizedAttempt, attemptHistory });
+    const now = new Date();
+    const currentVersionAttempts = attemptHistory.filter(
+      (h) => h.assessmentVersionId === attempt.assessmentVersionId
+    );
+    const maxAttempts = attempt.assessmentVersion.assessment.maxAttempts;
+    const attemptsUsed = currentVersionAttempts.length;
+    const remainingAttempts = Math.max(0, maxAttempts - attemptsUsed);
+    const activeAttempt = currentVersionAttempts.find(
+      (h) => h.status === 'IN_PROGRESS' && h.expiresAt > now
+    );
+
+    sendSuccess(res, {
+      attempt: sanitizedAttempt,
+      attemptHistory,
+      statistics: {
+        totalQuestions: attempt.assessmentVersion.questions.length,
+        answeredQuestions,
+        correctQuestions,
+        incorrectQuestions,
+        partiallyCorrectQuestions,
+        unansweredQuestions,
+      },
+      attemptStats: {
+        attemptsUsed,
+        maxAttempts,
+        remainingAttempts,
+        activeAttemptId: activeAttempt?.id ?? null,
+      },
+    });
   } catch (err) {
     next(err);
   }
