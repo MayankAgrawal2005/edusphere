@@ -47,15 +47,7 @@ EduSphere is a full-stack, multi-role Learning Management System built with **Ne
    ```
 6. Open `http://localhost:3000` (API Swagger docs at `http://localhost:4000/api/docs`).
 
-## Demo Accounts (when `ENABLE_DEMO_SEED=true`)
-| Role | Name | Email | Password |
-|---|---|---|---|
-| Admin | Admin | `admin@edusphere.test` | `12345678` |
-| Instructor | Rahul | `rahul@edusphere.test` | `12345678` |
-| Course Author | Neha | `neha@edusphere.test` | `12345678` |
-| Assessor | Amit | `amit@edusphere.test` | `12345678` |
-| Learner | Rohan | `rohan@edusphere.test` | `12345678` |
-| Learner | Priya | `priya@edusphere.test` | `12345678` |
+
 
 ## Docker Execution
 - Default runtime (connects to Supabase Cloud via `apps/backend/.env`):
